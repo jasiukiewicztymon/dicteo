@@ -1,3 +1,6 @@
 piper-tts>=1.9,<2
 fastapi>=0.110
 uvicorn[standard]>=0.29
+# FastAPI 0.165 appelle opentelemetry._logs.get_logger() avec des arguments
+# positionnels, que la 1.46 n'accepte plus : chaque requête renvoie une erreur 500.
+opentelemetry-api<1.46
