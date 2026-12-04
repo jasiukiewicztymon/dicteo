@@ -43,7 +43,7 @@ export const fr = {
     'É', 'È', 'À', 'Ç', 'Œ', '«', '»', '’', '…', '—',
   ],
 
-  // Libellés des voix Piper françaises connues.
+  // Libellés des voix françaises connues (Piper, et Pocket TTS préfixées « pocket: »).
   voiceLabels: {
     'fr_FR-siwis-medium': 'Siwis — voix féminine',
     'fr_FR-siwis-low': 'Siwis — voix féminine (légère)',
@@ -51,6 +51,7 @@ export const fr = {
     'fr_FR-gilles-low': 'Gilles — voix masculine (légère)',
     'fr_FR-upmc-medium': 'UPMC — voix féminine',
     'fr_FR-mls-medium': 'MLS — voix multiples',
+    'pocket:estelle': 'Estelle — voix féminine, plus naturelle',
   },
 
   sampleVoiceText: 'Bonjour ! Je vais vous lire la dictée. Prenez votre plus belle plume.',

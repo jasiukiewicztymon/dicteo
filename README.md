@@ -2,7 +2,8 @@
 
 Des dictées lues à voix haute, à votre rythme. Vous donnez un texte, Dictéo le
 dicte groupe de mots par groupe de mots avec la synthèse vocale
-[Piper](https://github.com/OHF-Voice/piper1-gpl), puis corrige la copie.
+[Piper](https://github.com/OHF-Voice/piper1-gpl) ou
+[Pocket TTS](https://github.com/kyutai-labs/pocket-tts), puis corrige la copie.
 
 ## Ce que fait le site
 
@@ -45,8 +46,13 @@ python3 -m venv .venv
 .venv/bin/python -m server
 ```
 
-Ouvrez ensuite <http://127.0.0.1:8000>. Au premier lancement, les deux voix
-françaises (Siwis et Tom, ~60 Mo chacune) sont téléchargées dans `voices/`.
+Ouvrez ensuite <http://127.0.0.1:8000>. Au premier lancement, les voix sont
+téléchargées : Siwis et Tom (Piper, ~60 Mo chacune) dans `voices/`, et le modèle
+Pocket TTS (~440 Mo) dans le cache Hugging Face. Le site répond tout de suite
+avec les voix Piper ; Estelle apparaît dans la liste une fois son modèle chargé.
+
+L'installation pèse environ 1 Go, surtout à cause de PyTorch, dont Pocket TTS a
+besoin (la version pour processeur, sans carte graphique, est installée).
 
 Pour rendre le site accessible depuis d'autres appareils du réseau :
 `python -m server --host 0.0.0.0 --port 8000`.
@@ -61,13 +67,46 @@ docker build -t dicteo .
 docker run -p 8000:8000 dicteo
 ```
 
-Les voix Siwis et Tom sont intégrées à l'image. Pour en choisir d'autres :
-`--build-arg VOICES="fr_FR-siwis-medium fr_FR-upmc-medium"`.
+Les voix Siwis, Tom et Estelle sont intégrées à l'image. Pour choisir d'autres
+voix Piper : `--build-arg VOICES="fr_FR-siwis-medium fr_FR-upmc-medium"`. Pour une
+image sans Pocket TTS (plus légère) : `--build-arg POCKET_VOICES=`.
 
 ## Voix
 
-Deux voix sont proposées d'office dans les réglages : **Siwis** (féminine, par
-défaut) et **Tom** (masculine). Le choix est mémorisé dans le navigateur.
+Trois voix sont proposées d'office dans les réglages. Le choix est mémorisé
+dans le navigateur.
+
+| Voix | Moteur | Caractère |
+| --- | --- | --- |
+| **Siwis** (par défaut) | Piper | féminine, réponse immédiate |
+| **Tom** | Piper | masculine, réponse immédiate |
+| **Estelle** | Pocket TTS | féminine, plus naturelle, calcul plus lent |
+
+### Pocket TTS
+
+[Pocket TTS](https://github.com/kyutai-labs/pocket-tts) (Kyutai) donne une voix
+plus naturelle que Piper et tourne sur le processeur, sans carte graphique. Sur
+un serveur à 4 cœurs, il faut environ 0,5 s de calcul par seconde de voix
+(Piper : 0,03 s). Dictéo prépare donc les groupes suivants et le début de la
+relecture pendant que l'élève écrit.
+
+Pocket TTS n'a pas de réglage de débit : pour dicter lentement, Dictéo étire le
+son sans changer la hauteur de la voix (`server/stretch.py`). Dans les groupes
+dictés, chaque signe de ponctuation (« virgule », « point »…) est prononcé à
+part, après une vraie pause : d'un seul tenant, Pocket TTS les avale.
+
+Le modèle par défaut est `french`. Le modèle `french_24l` (~670 Mo) est réputé
+de meilleure qualité, mais il est deux fois plus lent et, dans nos essais, il
+prononçait souvent mal « virgule » dite seule (`DICTEO_POCKET_MODEL=french_24l`
+pour l'essayer). Licences : modèle CC BY 4.0, voix Estelle CC0. D'autres voix
+du catalogue Kyutai peuvent être ajoutées avec `DICTEO_POCKET_VOICES`, mais
+seule Estelle est une voix française d'origine ; les autres gardent souvent un
+accent.
+
+Pour se passer de Pocket TTS : `DICTEO_POCKET=0`, ou installer seulement
+`piper-tts`, `fastapi` et `uvicorn`.
+
+### Voix Piper
 
 Toutes les voix Piper placées dans `voices/` (paires `.onnx` + `.onnx.json`) et
 dont la langue commence par `fr` apparaissent aussi dans la liste. Pour en
@@ -93,6 +132,9 @@ Variables d'environnement :
 | `DICTEO_VOICES` | `fr_FR-siwis-medium,fr_FR-tom-medium` | voix installées au démarrage |
 | `DICTEO_LANGUAGE` | `fr` | langue des voix proposées |
 | `DICTEO_AUTO_DOWNLOAD` | `1` | télécharger les voix manquantes au démarrage |
+| `DICTEO_POCKET` | `1` | proposer les voix Pocket TTS |
+| `DICTEO_POCKET_MODEL` | `french` | modèle Pocket TTS (`french` ou `french_24l`) |
+| `DICTEO_POCKET_VOICES` | `estelle` | voix Pocket TTS proposées |
 
 ## Organisation du code
 
@@ -100,6 +142,8 @@ Variables d'environnement :
 server/            serveur FastAPI
   app.py           API + fichiers statiques
   tts.py           Piper : chargement des voix, synthèse WAV, cache
+  pocket.py        Pocket TTS : découpage du texte, synthèse, pauses, cache
+  stretch.py       ralentissement de la voix sans changer sa hauteur
 static/            le site (HTML/CSS/JS sans étape de build)
   js/lang/fr.js    tout ce qui est propre au français
   js/text.js       analyse du texte, groupes de mots, texte prononcé
@@ -114,10 +158,13 @@ tests/             tests Python (API) et JavaScript (texte, alignement)
 
 API :
 
-- `GET /api/voices?lang=fr` → voix installées et voix par défaut
-- `POST /api/tts` avec `{"text": "…", "voice": "fr_FR-siwis-medium", "speed": 1.35, "pause": 0.3}`
-  → fichier WAV. `speed` est le `length_scale` de Piper (1 = débit normal,
-  plus grand = plus lent) ; `pause` est le silence entre les phrases, en secondes.
+- `GET /api/voices?lang=fr` → voix installées (avec leur moteur, `piper` ou
+  `pocket`) et voix par défaut
+- `POST /api/tts` avec `{"text": "…", "voice": "fr_FR-siwis-medium", "speed": 1.35, "pause": 0.3, "mode": "dictation"}`
+  → fichier WAV. `speed` est la durée relative (1 = débit normal, plus grand =
+  plus lent ; c'est le `length_scale` de Piper) ; `pause` est le silence entre
+  les phrases, en secondes ; `mode` vaut `dictation` pour un groupe avec
+  ponctuation dictée, `reading` (défaut) pour une lecture suivie.
 
 ## Tests
 
@@ -139,5 +186,6 @@ Le site est prévu pour le français, mais la langue est isolée dans
 `static/js/lang/fr.js` (noms des signes de ponctuation, mots-outils, caractères
 spéciaux, libellés des voix). Une autre langue demande un module équivalent,
 le choix de ce module dans `static/js/app.js`, une voix Piper de cette langue
+(et, pour Pocket TTS, le modèle de cette langue : `DICTEO_POCKET_MODEL=german`…)
 et `DICTEO_LANGUAGE`. Les textes de l'interface sont en français dans
 `static/index.html` et `static/js/app.js`.

@@ -1,6 +1,6 @@
 """Dictéo — serveur web.
 
-- `GET  /api/voices` : voix Piper installées (filtrées par langue)
+- `GET  /api/voices` : voix installées, Piper et Pocket TTS (filtrées par langue)
 - `POST /api/tts`    : synthèse d'un texte court, renvoie un WAV
 - `/`                : le site (fichiers statiques de `static/`)
 
@@ -11,6 +11,9 @@ Variables d'environnement :
                          (défaut : fr_FR-siwis-medium,fr_FR-tom-medium)
 - DICTEO_LANGUAGE        langue proposée (défaut : fr)
 - DICTEO_AUTO_DOWNLOAD   télécharge les voix absentes au démarrage (défaut : 1)
+- DICTEO_POCKET          active les voix Pocket TTS si le paquet est installé (défaut : 1)
+- DICTEO_POCKET_MODEL    modèle Pocket TTS (défaut : french ; french_24l : plus gros, plus lent)
+- DICTEO_POCKET_VOICES   voix Pocket TTS proposées, séparées par des virgules (défaut : estelle)
 """
 
 from __future__ import annotations
@@ -19,14 +22,17 @@ import inspect
 import logging
 import os
 import re
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from .pocket import PocketEngine
 from .tts import TTSEngine, VoiceNotFound
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -39,7 +45,16 @@ VOICES = list(dict.fromkeys(
     + re.split(r"[,\s]+", os.environ.get("DICTEO_VOICES", "fr_FR-siwis-medium,fr_FR-tom-medium").strip())
 ))
 LANGUAGE = os.environ.get("DICTEO_LANGUAGE", "fr")
-AUTO_DOWNLOAD = os.environ.get("DICTEO_AUTO_DOWNLOAD", "1").lower() not in ("0", "false", "no")
+
+
+def _flag(name: str, default: str) -> bool:
+    return os.environ.get(name, default).lower() not in ("0", "false", "no", "")
+
+
+AUTO_DOWNLOAD = _flag("DICTEO_AUTO_DOWNLOAD", "1")
+POCKET_MODEL = os.environ.get("DICTEO_POCKET_MODEL", "french")
+POCKET_VOICES = [v for v in re.split(r"[,\s]+", os.environ.get("DICTEO_POCKET_VOICES", "estelle")) if v]
+POCKET = _flag("DICTEO_POCKET", "1") and bool(POCKET_VOICES)
 MAX_TEXT_LENGTH = 2000
 
 _LOGGER = logging.getLogger("dicteo")
@@ -47,6 +62,9 @@ if not logging.getLogger().handlers:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(message)s")
 
 engine = TTSEngine(VOICES_DIR)
+pocket = PocketEngine(POCKET_MODEL, POCKET_VOICES)
+# Signalé quand le chargement de Pocket TTS est terminé (réussi ou non).
+pocket_loaded = threading.Event()
 
 
 def _ensure_voices() -> None:
@@ -71,11 +89,25 @@ def _ensure_voices() -> None:
             _LOGGER.exception("Impossible de télécharger la voix %s", voice_id)
 
 
+def _all_voices(language: str | None):
+    return engine.list_voices(language) + pocket.list_voices(language)
+
+
 def _default_voice_id() -> str | None:
-    voices = engine.list_voices(LANGUAGE)
+    voices = _all_voices(LANGUAGE)
     if any(v.id == DEFAULT_VOICE for v in voices):
         return DEFAULT_VOICE
     return voices[0].id if voices else None
+
+
+def _load_pocket() -> None:
+    try:
+        if not AUTO_DOWNLOAD:
+            # Pas de téléchargement : le modèle doit déjà être dans le cache Hugging Face.
+            os.environ.setdefault("HF_HUB_OFFLINE", "1")
+        pocket.load()
+    finally:
+        pocket_loaded.set()
 
 
 @asynccontextmanager
@@ -86,8 +118,14 @@ async def lifespan(_app: FastAPI):
         if voice.id in VOICES:
             engine.get_voice(voice.id)
             _LOGGER.info("Voix prête : %s", voice.id)
-    if not _default_voice_id():
-        _LOGGER.warning("Aucune voix « %s » disponible dans %s", LANGUAGE, VOICES_DIR)
+    if POCKET:
+        # Le modèle Pocket TTS est gros (téléchargé au premier lancement) : on le charge
+        # en arrière-plan pour que le site réponde tout de suite avec les voix Piper.
+        threading.Thread(target=_load_pocket, name="pocket-tts", daemon=True).start()
+    else:
+        pocket_loaded.set()
+    if not engine.list_voices(LANGUAGE):
+        _LOGGER.warning("Aucune voix Piper « %s » disponible dans %s", LANGUAGE, VOICES_DIR)
     yield
 
 
@@ -110,11 +148,24 @@ class TTSRequest(BaseModel):
     # silence ajouté entre les phrases (secondes)
     pause: float = Field(default=0.0, ge=0.0, le=3.0)
     speaker: int | None = Field(default=None, ge=0)
+    # « dictation » : groupe de mots avec ponctuation dictée ; « reading » : lecture suivie.
+    # Pocket TTS prononce alors chaque signe dicté à part, après une vraie pause.
+    mode: Literal["dictation", "reading"] = "reading"
+
+
+def _pocket_status() -> str:
+    if not POCKET:
+        return "désactivé"
+    if pocket.ready:
+        return "prêt"
+    if not pocket_loaded.is_set():
+        return "chargement"
+    return f"indisponible ({pocket.error})"
 
 
 @app.get("/api/health")
 def health() -> dict:
-    return {"status": "ok", "voices": len(engine.list_voices(LANGUAGE))}
+    return {"status": "ok", "voices": len(_all_voices(LANGUAGE)), "pocket": _pocket_status()}
 
 
 @app.get("/api/voices")
@@ -123,7 +174,7 @@ def voices(lang: str | None = Query(default=None)) -> dict:
     return {
         "language": language,
         "default": _default_voice_id(),
-        "voices": [v.to_dict() for v in engine.list_voices(language)],
+        "voices": [v.to_dict() for v in _all_voices(language)],
     }
 
 
@@ -134,11 +185,16 @@ def tts(req: TTSRequest) -> Response:
         raise HTTPException(status_code=422, detail="Texte vide.")
     voice_id = req.voice or _default_voice_id()
     if not voice_id:
-        raise HTTPException(status_code=503, detail="Aucune voix Piper n'est installée.")
+        raise HTTPException(status_code=503, detail="Aucune voix n'est installée.")
     try:
-        wav = engine.synthesize(
-            text, voice_id, length_scale=req.speed, sentence_silence=req.pause, speaker=req.speaker
-        )
+        if pocket.has_voice(voice_id):
+            wav = pocket.synthesize(
+                text, voice_id, speed=req.speed, pause=req.pause, phrases=req.mode == "dictation"
+            )
+        else:
+            wav = engine.synthesize(
+                text, voice_id, length_scale=req.speed, sentence_silence=req.pause, speaker=req.speaker
+            )
     except VoiceNotFound:
         raise HTTPException(status_code=404, detail=f"Voix inconnue : {voice_id}") from None
     return Response(content=wav, media_type="audio/wav", headers={"Cache-Control": "no-store"})

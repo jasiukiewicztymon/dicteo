@@ -10,7 +10,7 @@ const SETTLE_MS = 1100; // dernier mot tapé sans espace : on attend un peu avan
 
 export const DEFAULT_SETTINGS = {
   voice: null,
-  speed: 1.35, // length_scale Piper (1 = débit normal)
+  speed: 1.35, // durée relative de la voix (1 = débit normal, 1.35 = 35 % plus lent)
   groupSize: 5, // mots par groupe (environ)
   repeatDelay: 7, // secondes d'inactivité avant de répéter
   maxRepeats: 3, // répétitions automatiques d'un même groupe
@@ -21,11 +21,16 @@ export const DEFAULT_SETTINGS = {
 };
 
 export class DictationEngine extends EventTarget {
-  constructor({ text, lang, speaker, settings }) {
+  /**
+   * `readingChunkChars` : taille des morceaux de la lecture intégrale. Plus petits
+   * pour une voix lente à calculer : la lecture démarre plus vite.
+   */
+  constructor({ text, lang, speaker, settings, readingChunkChars = 320 }) {
     super();
     this.lang = lang;
     this.speaker = speaker;
     this.s = { ...DEFAULT_SETTINGS, ...settings };
+    this.readingChunkChars = readingChunkChars;
 
     const { words } = parseText(text);
     this.words = words;
@@ -76,7 +81,13 @@ export class DictationEngine extends EventTarget {
       voice: this.s.voice,
       speed: Math.round(speed * 100) / 100,
       pause: kind === 'reading' ? 0.45 : 0.3,
+      mode: kind === 'reading' ? 'reading' : 'dictation',
     };
+  }
+
+  readingChunks() {
+    this._chunks ??= readingChunks(this.words, { maxChars: this.readingChunkChars });
+    return this._chunks;
   }
 
   segmentText(i, from) {
@@ -109,7 +120,7 @@ export class DictationEngine extends EventTarget {
     this.phase = phase;
     this.deadline = null;
     this.waitingManual = false;
-    const chunks = readingChunks(this.words);
+    const chunks = this.readingChunks();
     const opts = this.ttsOptions('reading');
     for (let k = 0; k < chunks.length; k++) {
       if (chunks[k + 1]) this.speaker.prefetch(chunks[k + 1], opts);
@@ -138,6 +149,10 @@ export class DictationEngine extends EventTarget {
   speakSegment(i, from) {
     this.prefetch(i + 1);
     this.prefetch(i + 2);
+    // Fin de dictée proche : on prépare le début de la relecture pendant que l'élève écrit.
+    if (this.s.relecture && i >= this.segments.length - 2) {
+      this.speaker.prefetch(this.readingChunks()[0], this.ttsOptions('reading'));
+    }
     return this.speak(this.segmentText(i, from));
   }
 
