@@ -44,9 +44,11 @@ LANGUAGES = {
 
 _SENTENCE_END = ".!?…"
 _CLOSERS = "»\"”’)]"
-# Silences ajoutés entre les morceaux, en secondes de débit normal.
-_GAP_PHRASE = 0.22
-_GAP_SENTENCE = 0.32
+# Silences ajoutés entre les morceaux, en secondes au débit normal. Dans un groupe
+# dicté, une vraie pause précède « virgule », « point »… : sans elle, le nom du
+# signe se fond dans la phrase.
+_GAP_DICTATION = 0.45
+_GAP_READING = 0.2
 
 
 def split_text(text: str, phrases: bool = False) -> list[tuple[str, bool]]:
@@ -201,7 +203,9 @@ class PocketEngine:
             audio = trim_silence(self._generate(piece, state), sr)
             parts.append(time_stretch(audio, speed, sr))
             if i < len(pieces) - 1:
-                gap = _GAP_SENTENCE * speed + pause if sentence_end else _GAP_PHRASE * speed
+                gap = (_GAP_DICTATION if phrases else _GAP_READING) * speed
+                if sentence_end:
+                    gap += pause
                 parts.append(np.zeros(int(sr * gap), np.float32))
         parts.append(np.zeros(int(sr * 0.1), np.float32))
         data = to_wav(np.concatenate(parts), sr)
