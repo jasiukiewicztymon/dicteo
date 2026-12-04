@@ -7,14 +7,18 @@
 Variables d'environnement :
 - DICTEO_VOICES_DIR      dossier des voix (défaut : ./voices)
 - DICTEO_DEFAULT_VOICE   voix par défaut (défaut : fr_FR-siwis-medium)
+- DICTEO_VOICES          voix à installer, séparées par des virgules ou des espaces
+                         (défaut : fr_FR-siwis-medium,fr_FR-tom-medium)
 - DICTEO_LANGUAGE        langue proposée (défaut : fr)
-- DICTEO_AUTO_DOWNLOAD   télécharge la voix par défaut si absente (défaut : 1)
+- DICTEO_AUTO_DOWNLOAD   télécharge les voix absentes au démarrage (défaut : 1)
 """
 
 from __future__ import annotations
 
+import inspect
 import logging
 import os
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -29,6 +33,11 @@ ROOT = Path(__file__).resolve().parent.parent
 STATIC_DIR = ROOT / "static"
 VOICES_DIR = Path(os.environ.get("DICTEO_VOICES_DIR", ROOT / "voices"))
 DEFAULT_VOICE = os.environ.get("DICTEO_DEFAULT_VOICE", "fr_FR-siwis-medium")
+# Siwis (voix féminine) et Tom (voix masculine) sont proposées par défaut.
+VOICES = list(dict.fromkeys(
+    [DEFAULT_VOICE]
+    + re.split(r"[,\s]+", os.environ.get("DICTEO_VOICES", "fr_FR-siwis-medium,fr_FR-tom-medium").strip())
+))
 LANGUAGE = os.environ.get("DICTEO_LANGUAGE", "fr")
 AUTO_DOWNLOAD = os.environ.get("DICTEO_AUTO_DOWNLOAD", "1").lower() not in ("0", "false", "no")
 MAX_TEXT_LENGTH = 2000
@@ -40,24 +49,26 @@ if not logging.getLogger().handlers:
 engine = TTSEngine(VOICES_DIR)
 
 
-def _ensure_default_voice() -> None:
-    if engine.has_voice(DEFAULT_VOICE):
+def _ensure_voices() -> None:
+    missing = [v for v in VOICES if not engine.has_voice(v)]
+    if not missing:
         return
     if not AUTO_DOWNLOAD:
         _LOGGER.warning(
-            "Voix %s absente de %s. Téléchargez-la avec : "
+            "Voix absentes de %s : %s. Téléchargez-les avec : "
             "python -m piper_tts.download_voices --data-dir %s %s",
-            DEFAULT_VOICE, VOICES_DIR, VOICES_DIR, DEFAULT_VOICE,
+            VOICES_DIR, ", ".join(missing), VOICES_DIR, " ".join(missing),
         )
         return
     from piper_tts.download_voices import download_voice
 
-    _LOGGER.info("Téléchargement de la voix %s dans %s…", DEFAULT_VOICE, VOICES_DIR)
     VOICES_DIR.mkdir(parents=True, exist_ok=True)
-    try:
-        download_voice(DEFAULT_VOICE, VOICES_DIR)
-    except Exception:  # réseau indisponible, nom inconnu…
-        _LOGGER.exception("Impossible de télécharger la voix %s", DEFAULT_VOICE)
+    for voice_id in missing:
+        _LOGGER.info("Téléchargement de la voix %s dans %s…", voice_id, VOICES_DIR)
+        try:
+            download_voice(voice_id, VOICES_DIR)
+        except Exception:  # réseau indisponible, nom inconnu…
+            _LOGGER.exception("Impossible de télécharger la voix %s", voice_id)
 
 
 def _default_voice_id() -> str | None:
@@ -69,17 +80,26 @@ def _default_voice_id() -> str | None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    _ensure_default_voice()
-    default = _default_voice_id()
-    if default:
-        engine.get_voice(default)  # préchargement : la première phrase sort tout de suite
-        _LOGGER.info("Voix prête : %s", default)
-    else:
+    _ensure_voices()
+    # Préchargement : la première phrase sort tout de suite, quelle que soit la voix choisie.
+    for voice in engine.list_voices(LANGUAGE):
+        if voice.id in VOICES:
+            engine.get_voice(voice.id)
+            _LOGGER.info("Voix prête : %s", voice.id)
+    if not _default_voice_id():
         _LOGGER.warning("Aucune voix « %s » disponible dans %s", LANGUAGE, VOICES_DIR)
     yield
 
 
-app = FastAPI(title="Dictéo", lifespan=lifespan)
+# Dictéo n'utilise pas la télémétrie OpenTelemetry intégrée aux versions récentes
+# de FastAPI ; on la coupe, car certaines combinaisons de versions (FastAPI 0.165
+# + opentelemetry-api 1.46) font planter chaque requête.
+_telemetry_off = (
+    {"telemetry": {"tracing": False, "metrics": False, "logs": False}}
+    if "telemetry" in inspect.signature(FastAPI.__init__).parameters
+    else {}
+)
+app = FastAPI(title="Dictéo", lifespan=lifespan, **_telemetry_off)
 
 
 class TTSRequest(BaseModel):

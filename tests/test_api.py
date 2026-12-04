@@ -72,3 +72,13 @@ def test_site_is_served(client):
     assert res.status_code == 200
     assert "Dictéo" in res.text
     assert client.get("/js/app.js").status_code == 200
+
+
+@pytest.mark.skipif(not engine.has_voice("fr_FR-tom-medium"), reason="voix fr_FR-tom-medium absente")
+def test_tom_voice(client):
+    voices = {v["id"]: v for v in client.get("/api/voices").json()["voices"]}
+    assert voices["fr_FR-tom-medium"]["name"] == "tom"
+    res = client.post("/api/tts", json={"text": "Le chat dort, virgule.", "voice": "fr_FR-tom-medium"})
+    assert res.status_code == 200
+    with wave.open(io.BytesIO(res.content)) as w:
+        assert w.getframerate() == 44100

@@ -7,11 +7,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Voix française téléchargée à la construction de l'image (~60 Mo).
-# Autre voix : docker build --build-arg VOICE=fr_FR-tom-medium .
-ARG VOICE=fr_FR-siwis-medium
-RUN mkdir -p voices && python -m piper_tts.download_voices --data-dir voices ${VOICE}
-ENV DICTEO_DEFAULT_VOICE=${VOICE} DICTEO_AUTO_DOWNLOAD=0
+# Voix françaises téléchargées à la construction de l'image (~60 Mo chacune) :
+# Siwis (féminine, par défaut) et Tom (masculine).
+# Autres voix : docker build --build-arg VOICES="fr_FR-siwis-medium fr_FR-upmc-medium" .
+ARG VOICES="fr_FR-siwis-medium fr_FR-tom-medium"
+ARG DEFAULT_VOICE=fr_FR-siwis-medium
+RUN mkdir -p voices && python -m piper_tts.download_voices --data-dir voices ${VOICES}
+ENV DICTEO_DEFAULT_VOICE=${DEFAULT_VOICE} DICTEO_VOICES="${VOICES}" DICTEO_AUTO_DOWNLOAD=0
 
 COPY server ./server
 COPY static ./static

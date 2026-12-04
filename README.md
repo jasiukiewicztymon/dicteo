@@ -45,8 +45,8 @@ python3 -m venv .venv
 .venv/bin/python -m server
 ```
 
-Ouvrez ensuite <http://127.0.0.1:8000>. Au premier lancement, la voix
-française `fr_FR-siwis-medium` (~60 Mo) est téléchargée dans `voices/`.
+Ouvrez ensuite <http://127.0.0.1:8000>. Au premier lancement, les deux voix
+françaises (Siwis et Tom, ~60 Mo chacune) sont téléchargées dans `voices/`.
 
 Pour rendre le site accessible depuis d'autres appareils du réseau :
 `python -m server --host 0.0.0.0 --port 8000`.
@@ -61,17 +61,23 @@ docker build -t dicteo .
 docker run -p 8000:8000 dicteo
 ```
 
-La voix est intégrée à l'image. Autre voix : `--build-arg VOICE=fr_FR-tom-medium`.
+Les voix Siwis et Tom sont intégrées à l'image. Pour en choisir d'autres :
+`--build-arg VOICES="fr_FR-siwis-medium fr_FR-upmc-medium"`.
 
 ## Voix
 
+Deux voix sont proposées d'office dans les réglages : **Siwis** (féminine, par
+défaut) et **Tom** (masculine). Le choix est mémorisé dans le navigateur.
+
 Toutes les voix Piper placées dans `voices/` (paires `.onnx` + `.onnx.json`) et
-dont la langue commence par `fr` sont proposées dans les réglages. Pour en
+dont la langue commence par `fr` apparaissent aussi dans la liste. Pour en
 ajouter une :
 
 ```bash
-.venv/bin/python -m piper_tts.download_voices --data-dir voices fr_FR-tom-medium
+.venv/bin/python -m piper_tts.download_voices --data-dir voices fr_FR-upmc-medium
 ```
+
+(ou ajoutez-la à `DICTEO_VOICES` pour qu'elle soit téléchargée au démarrage).
 
 Voix françaises disponibles : `fr_FR-siwis-medium` (féminine, par défaut),
 `fr_FR-tom-medium` (masculine), `fr_FR-upmc-medium`, `fr_FR-gilles-low`,
@@ -84,8 +90,9 @@ Variables d'environnement :
 | --- | --- | --- |
 | `DICTEO_VOICES_DIR` | `./voices` | dossier des voix |
 | `DICTEO_DEFAULT_VOICE` | `fr_FR-siwis-medium` | voix par défaut |
+| `DICTEO_VOICES` | `fr_FR-siwis-medium,fr_FR-tom-medium` | voix installées au démarrage |
 | `DICTEO_LANGUAGE` | `fr` | langue des voix proposées |
-| `DICTEO_AUTO_DOWNLOAD` | `1` | télécharger la voix par défaut si elle manque |
+| `DICTEO_AUTO_DOWNLOAD` | `1` | télécharger les voix manquantes au démarrage |
 
 ## Organisation du code
 
