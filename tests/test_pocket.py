@@ -38,10 +38,13 @@ def test_numbers_and_lone_marks_are_kept_together():
 
 def test_trim_silence_keeps_the_voice():
     sr = 24000
-    voice = 0.3 * np.sin(2 * np.pi * 200 * np.arange(sr) / sr).astype(np.float32)
-    padded = np.concatenate([np.zeros(sr, np.float32), voice, np.zeros(sr, np.float32)])
+    t = np.arange(sr) / sr
+    voice = (0.3 * np.sin(2 * np.pi * 200 * t)).astype(np.float32)
+    # fin de mot faible (40 dB sous la voix), comme le « -le » de « virgule »
+    tail = (0.003 * np.sin(2 * np.pi * 200 * t[: sr // 5])).astype(np.float32)
+    padded = np.concatenate([np.zeros(sr, np.float32), voice, tail, np.zeros(sr, np.float32)])
     out = trim_silence(padded, sr)
-    assert sr <= len(out) <= sr + int(0.1 * sr)
+    assert sr + sr // 5 <= len(out) <= sr + sr // 5 + int(0.15 * sr)
     assert len(trim_silence(np.zeros(sr, np.float32), sr)) == 0
 
 

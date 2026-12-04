@@ -19,7 +19,6 @@ import logging
 import re
 import threading
 import wave
-import zlib
 from collections import OrderedDict
 from collections.abc import Iterable
 
@@ -71,19 +70,22 @@ def split_text(text: str, phrases: bool = False) -> list[tuple[str, bool]]:
     return pieces
 
 
-def trim_silence(audio: np.ndarray, sample_rate: int, margin: float = 0.03) -> np.ndarray:
-    """Retire les silences du début et de la fin (on gère nous-mêmes les pauses)."""
+def trim_silence(audio: np.ndarray, sample_rate: int, before: float = 0.04, after: float = 0.08) -> np.ndarray:
+    """Retire les silences du début et de la fin (on gère nous-mêmes les pauses).
+
+    Seuil bas (50 dB sous le maximum) et marges larges : la fin d'un mot est
+    souvent faible (« virgu-le ») et ne doit pas être rognée.
+    """
     hop = max(1, int(sample_rate * 0.01))
     n = len(audio) // hop
     if n == 0:
         return audio
     rms = np.sqrt(np.mean(audio[: n * hop].reshape(n, hop) ** 2, axis=1))
-    voiced = np.flatnonzero(rms > max(rms.max() * 0.02, 1e-4))
+    voiced = np.flatnonzero(rms > max(rms.max() * 10 ** (-50 / 20), 1e-5))
     if voiced.size == 0:
         return audio[:0]
-    keep = int(margin * sample_rate)
-    start = max(0, voiced[0] * hop - keep)
-    end = min(len(audio), (voiced[-1] + 1) * hop + keep)
+    start = max(0, voiced[0] * hop - int(before * sample_rate))
+    end = min(len(audio), (voiced[-1] + 1) * hop + int(after * sample_rate))
     out = audio[start:end].copy()
     fade = min(len(out) // 2, int(sample_rate * 0.005))
     if fade:
@@ -169,11 +171,7 @@ class PocketEngine:
     # -- Synthèse ---------------------------------------------------------------
 
     def _generate(self, text: str, state) -> np.ndarray:
-        import torch
-
         with self._lock:
-            # Même texte -> même voix, d'une répétition à l'autre (la synthèse est aléatoire).
-            torch.manual_seed(zlib.crc32(text.encode("utf-8")))
             audio = self._model.generate_audio(state, text)
         return audio.detach().cpu().numpy().reshape(-1).astype(np.float32)
 
