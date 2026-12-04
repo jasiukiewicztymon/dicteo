@@ -1,0 +1,14 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Modèles Piper (téléchargés, ~60 Mo chacun)
+voices/*.onnx
+voices/*.onnx.json
+voices/.piper-download-*
+
+# Divers
+node_modules/
+.DS_Store

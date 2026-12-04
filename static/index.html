@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dictéo — dictées lues à voix haute</title>
+  <meta name="description" content="Importez un texte : Dictéo vous le dicte groupe de mots par groupe de mots, répète quand vous vous arrêtez, puis corrige votre copie.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f3b8f'/%3E%3Cpath d='M16 5l7 9-7 13-7-13z' fill='%23fff'/%3E%3Ccircle cx='16' cy='15' r='2' fill='%231f3b8f'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="Dictéo, accueil">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="8" />
+        <path d="M16 5l7 9-7 13-7-13z" fill="#fff" />
+        <circle cx="16" cy="15" r="2" />
+      </svg>
+      <span class="brand-name">Dictéo</span>
+    </a>
+    <p class="tagline">Des dictées lues à voix haute, à votre rythme.</p>
+  </header>
+
+  <main>
+    <!-- 1. Préparation ----------------------------------------------------- -->
+    <section id="view-setup" class="view">
+      <div class="setup-grid">
+        <article class="card">
+          <h2 class="card-title"><span class="step">1</span> Le texte</h2>
+
+          <div id="source-empty">
+            <label class="dropzone" id="dropzone">
+              <input type="file" id="file-input" accept=".txt,.md,.text,text/plain" class="visually-hidden">
+              <svg viewBox="0 0 24 24" class="dropzone-icon" aria-hidden="true"><path d="M12 16V4m0 0l-4 4m4-4l4 4M5 14v4a2 2 0 002 2h10a2 2 0 002-2v-4" /></svg>
+              <strong>Déposez un fichier texte ici</strong>
+              <span>ou cliquez pour le choisir (.txt, UTF-8 ou Windows)</span>
+            </label>
+
+            <details class="paste" id="paste">
+              <summary>Ou coller un texte</summary>
+              <textarea id="paste-input" rows="7" lang="fr" placeholder="Collez ici le texte de la dictée…"></textarea>
+              <button type="button" class="btn" id="paste-ok">Utiliser ce texte</button>
+            </details>
+
+            <div class="samples">
+              <span>Essayer avec un exemple :</span>
+              <div class="sample-list" id="sample-list"></div>
+            </div>
+          </div>
+
+          <div id="source-loaded" hidden>
+            <div class="doc">
+              <svg viewBox="0 0 24 24" class="doc-icon" aria-hidden="true"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8zM14 3v5h5M9 13h6M9 17h6" /></svg>
+              <div class="doc-meta">
+                <strong id="doc-title"></strong>
+                <span id="doc-stats"></span>
+              </div>
+              <button type="button" class="btn btn-ghost" id="doc-change">Changer</button>
+            </div>
+            <p class="hint">Le texte reste caché pour ne pas dévoiler la dictée.</p>
+            <details class="preview" id="preview">
+              <summary>Afficher le texte et son découpage en groupes</summary>
+              <div id="preview-body" class="preview-body"></div>
+            </details>
+          </div>
+        </article>
+
+        <article class="card">
+          <h2 class="card-title"><span class="step">2</span> Réglages</h2>
+
+          <div class="field">
+            <label for="voice">Voix</label>
+            <div class="row">
+              <select id="voice"></select>
+              <button type="button" class="btn btn-ghost" id="voice-test" title="Écouter la voix">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4zM15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13" /></svg>
+                Écouter
+              </button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="speed">Vitesse de lecture <output id="speed-out"></output></label>
+            <input type="range" id="speed" min="50" max="100" step="1">
+          </div>
+
+          <div class="field">
+            <label for="group-size">Mots par groupe <output id="group-size-out"></output></label>
+            <input type="range" id="group-size" min="2" max="9" step="1">
+          </div>
+
+          <div class="field">
+            <label for="repeat-delay">Répéter après un arrêt de <output id="repeat-delay-out"></output></label>
+            <input type="range" id="repeat-delay" min="3" max="20" step="1">
+          </div>
+
+          <div class="field two">
+            <div>
+              <label for="max-repeats">Répétitions automatiques</label>
+              <select id="max-repeats">
+                <option value="0">Aucune</option>
+                <option value="1">1 fois</option>
+                <option value="2">2 fois</option>
+                <option value="3">3 fois</option>
+                <option value="5">5 fois</option>
+                <option value="99">Sans limite</option>
+              </select>
+            </div>
+            <div>
+              <label for="repeat-from">Ce qui est répété</label>
+              <select id="repeat-from">
+                <option value="group">Tout le groupe</option>
+                <option value="position">À partir du dernier mot écrit</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="toggles">
+            <label class="toggle"><input type="checkbox" id="punctuation"><span></span>Dicter la ponctuation <small>« virgule », « point à la ligne »…</small></label>
+            <label class="toggle"><input type="checkbox" id="prelecture"><span></span>Lire tout le texte avant de commencer</label>
+            <label class="toggle"><input type="checkbox" id="relecture"><span></span>Relire tout le texte à la fin</label>
+          </div>
+        </article>
+      </div>
+
+      <div class="start-row">
+        <button type="button" class="btn btn-primary btn-xl" id="start" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
+          Commencer la dictée
+        </button>
+        <p class="start-hint" id="start-hint">Choisissez d'abord un texte.</p>
+      </div>
+    </section>
+
+    <!-- 2. Dictée ----------------------------------------------------------- -->
+    <section id="view-dictation" class="view" hidden>
+      <div class="dict-bar">
+        <div class="status" id="status" data-state="idle">
+          <span class="status-icon" aria-hidden="true">
+            <span class="bars"><i></i><i></i><i></i><i></i></span>
+            <svg class="ring" viewBox="0 0 24 24"><circle class="ring-bg" cx="12" cy="12" r="9" /><circle class="ring-fg" id="ring-fg" cx="12" cy="12" r="9" /></svg>
+            <svg class="icon-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12" /></svg>
+            <svg class="icon-done" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+            <svg class="icon-error" viewBox="0 0 24 24"><path d="M12 8v5m0 3.5v.01M10.3 3.9L2.4 18a2 2 0 001.7 3h15.8a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z" /></svg>
+          </span>
+          <span class="status-text">
+            <strong id="status-title">Prêt</strong>
+            <span id="status-sub"></span>
+          </span>
+        </div>
+        <div class="progress">
+          <span id="progress-label"></span>
+          <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
+        </div>
+      </div>
+
+      <div class="sheet">
+        <textarea id="answer" class="notebook" lang="fr" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-gramm="false" data-enable-grammarly="false" aria-label="Votre copie" placeholder="Écrivez ici ce que vous entendez…"></textarea>
+      </div>
+
+      <div class="charbar" id="charbar" aria-label="Caractères spéciaux"></div>
+
+      <div class="controls">
+        <button type="button" class="btn" id="btn-prev" title="Réécouter le groupe précédent">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 17l-5-5 5-5M18 17l-5-5 5-5" /></svg>
+          Groupe précédent
+        </button>
+        <button type="button" class="btn" id="btn-repeat" title="Réécouter le groupe (Échap)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0113.7-5.6L20 9M20 4v5h-5M20 12a8 8 0 01-13.7 5.6L4 15M4 20v-5h5" /></svg>
+          Répéter <kbd>Échap</kbd>
+        </button>
+        <button type="button" class="btn" id="btn-next" title="Passer au groupe suivant (Ctrl + Entrée)">
+          Groupe suivant <kbd>Ctrl ↵</kbd>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 17l5-5-5-5M6 17l5-5-5-5" /></svg>
+        </button>
+        <button type="button" class="btn" id="btn-pause">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6v12M15 6v12" /></svg>
+          <span>Pause</span>
+        </button>
+        <button type="button" class="btn" id="btn-skip" hidden>Passer la lecture</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn btn-primary" id="btn-finish">Terminer et corriger</button>
+      </div>
+    </section>
+
+    <!-- 3. Correction ------------------------------------------------------- -->
+    <section id="view-correction" class="view" hidden>
+      <div class="score card">
+        <div class="score-main">
+          <span class="score-number" id="score-number">0</span>
+          <span class="score-label" id="score-label">faute</span>
+        </div>
+        <div class="score-details" id="score-details"></div>
+      </div>
+
+      <article class="card">
+        <h2 class="card-title">Votre copie corrigée</h2>
+        <div class="corrected" id="corrected"></div>
+        <ul class="legend">
+          <li><span class="lg lg-sub"><s>chats</s></span> mot mal écrit (la correction est au-dessus)</li>
+          <li><span class="lg lg-miss">‸</span> mot ou signe oublié</li>
+          <li><span class="lg lg-extra"><s>le</s></span> mot ou signe en trop</li>
+        </ul>
+      </article>
+
+      <article class="card" id="errors-card">
+        <h2 class="card-title">Détail des erreurs</h2>
+        <table class="errors">
+          <thead><tr><th>Vous avez écrit</th><th>Il fallait écrire</th><th>Type</th></tr></thead>
+          <tbody id="errors-body"></tbody>
+        </table>
+      </article>
+
+      <details class="card original">
+        <summary>Voir le texte original</summary>
+        <div id="original-text" class="original-text"></div>
+      </details>
+
+      <div class="start-row">
+        <button type="button" class="btn btn-primary" id="again">Refaire cette dictée</button>
+        <button type="button" class="btn" id="new-text">Choisir un autre texte</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    Synthèse vocale : <a href="https://github.com/OHF-Voice/piper1-gpl" target="_blank" rel="noopener">Piper</a>, exécutée sur votre serveur.
+  </footer>
+
+  <div class="toast" id="toast" role="alert" hidden></div>
+</body>
+</html>

@@ -1,0 +1,6 @@
+.git
+.venv
+voices
+tests
+node_modules
+**/__pycache__

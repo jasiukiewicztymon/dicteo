@@ -1,0 +1,9 @@
+{
+  "name": "dicteo",
+  "private": true,
+  "type": "module",
+  "description": "Dictées lues à voix haute avec la synthèse vocale Piper",
+  "scripts": {
+    "test": "node --test \"tests/js/*.test.mjs\""
+  }
+}
