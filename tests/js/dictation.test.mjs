@@ -1,0 +1,148 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { DictationEngine } from '../../static/js/dictation.js';
+import { fr } from '../../static/js/lang/fr.js';
+
+const TEXT = 'Le chat dort. Le chien aboie. Fin.';
+const flush = () => new Promise((r) => setImmediate(r));
+
+// Faux lecteur : `played` garde les textes lus ; avec `hold`, la lecture attend `release()`.
+function makeSpeaker() {
+  const sp = {
+    played: [],
+    hold: false,
+    pending: null,
+    async unlock() {},
+    prefetch() {},
+    stop() {},
+    play(text) {
+      sp.played.push(text);
+      if (sp.hold) {
+        return new Promise((resolve) => {
+          sp.pending = resolve;
+        });
+      }
+      return Promise.resolve({ completed: true });
+    },
+    release() {
+      const resolve = sp.pending;
+      sp.pending = null;
+      sp.hold = false;
+      resolve?.({ completed: true });
+    },
+  };
+  return sp;
+}
+
+async function setup(t, settings = {}, { hold = false } = {}) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const speaker = makeSpeaker();
+  speaker.hold = hold;
+  const engine = new DictationEngine({
+    text: TEXT,
+    lang: fr,
+    speaker,
+    settings: { relecture: false, ...settings },
+  });
+  await engine.start();
+  await flush();
+  return { engine, speaker, tick: (ms) => t.mock.timers.tick(ms) };
+}
+
+test('pause : le groupe suivant est lu après advanceDelay', async (t) => {
+  const { engine, speaker, tick } = await setup(t);
+  engine.input('Le chat dort. ');
+  tick(1499);
+  assert.equal(speaker.played.length, 1);
+  tick(1);
+  await flush();
+  assert.equal(speaker.played.length, 2);
+  assert.match(speaker.played[1], /chien/);
+});
+
+test('pause : chaque frappe relance le compte', async (t) => {
+  const { engine, speaker, tick } = await setup(t);
+  engine.input('Le chat dort. ');
+  tick(1000);
+  engine.input('Le chat dort.  ');
+  tick(1000);
+  assert.equal(speaker.played.length, 1);
+  tick(500);
+  await flush();
+  assert.equal(speaker.played.length, 2);
+});
+
+test("pause : effacer annule l'avance", async (t) => {
+  const { engine, speaker, tick } = await setup(t);
+  engine.input('Le chat dort. ');
+  tick(1000);
+  engine.input('Le chat');
+  tick(3000);
+  await flush();
+  assert.equal(speaker.played.length, 1);
+});
+
+test('pause : pas de répétition automatique pendant la pause', async (t) => {
+  const { engine, speaker, tick } = await setup(t, { advanceDelay: 3, repeatDelay: 3 });
+  engine.input('Le chat dort. ');
+  tick(3000);
+  await flush();
+  assert.equal(speaker.played.length, 2);
+  assert.match(speaker.played[1], /chien/);
+});
+
+test('pause : Suivant reste immédiat', async (t) => {
+  const { engine, speaker } = await setup(t);
+  engine.next();
+  await flush();
+  assert.equal(speaker.played.length, 2);
+});
+
+test('pause : à 0 s, avance immédiate', async (t) => {
+  const { engine, speaker } = await setup(t, { advanceDelay: 0 });
+  engine.input('Le chat dort. ');
+  await flush();
+  assert.equal(speaker.played.length, 2);
+});
+
+test('pause : dernier mot sans espace, au moins 1,1 s', async (t) => {
+  const { engine, speaker, tick } = await setup(t, { advanceDelay: 0.5 });
+  engine.input('Le chat dort');
+  tick(1099);
+  assert.equal(speaker.played.length, 1);
+  tick(1);
+  await flush();
+  assert.equal(speaker.played.length, 2);
+});
+
+test("pause : écrire la suite pendant la pause n'avance que d'un groupe", async (t) => {
+  const { engine, speaker, tick } = await setup(t);
+  engine.input('Le chat dort. Le');
+  tick(1500);
+  await flush();
+  assert.equal(speaker.played.length, 2);
+  assert.match(speaker.played[1], /chien/);
+});
+
+test("pause : le bouton Pause annule l'avance programmée", async (t) => {
+  const { engine, speaker, tick } = await setup(t);
+  engine.input('Le chat dort. ');
+  engine.pause();
+  tick(5000);
+  await flush();
+  assert.equal(speaker.played.length, 1);
+});
+
+test('pause : comptée à partir de la fin de la lecture', async (t) => {
+  const { engine, speaker, tick } = await setup(t, {}, { hold: true });
+  engine.input('Le chat dort. ');
+  tick(2000);
+  assert.equal(speaker.played.length, 1);
+  speaker.release();
+  await flush();
+  tick(1499);
+  assert.equal(speaker.played.length, 1);
+  tick(1);
+  await flush();
+  assert.equal(speaker.played.length, 2);
+});

@@ -13,6 +13,8 @@ export const DEFAULT_SETTINGS = {
   speed: 1.35, // length_scale Piper (1 = débit normal)
   groupSize: 5, // mots par groupe (environ)
   repeatDelay: 7, // secondes d'inactivité avant de répéter
+  advanceDelay: 1.5, // secondes de pause, groupe écrit, avant de lire le suivant
+  maxSyllables: 8, // plafond de syllabes par groupe
   maxRepeats: 3, // répétitions automatiques d'un même groupe
   repeatFrom: 'group', // 'group' | 'position'
   punctuation: true, // dicter la ponctuation
@@ -29,7 +31,7 @@ export class DictationEngine extends EventTarget {
 
     const { words } = parseText(text);
     this.words = words;
-    this.segments = segmentWords(words, lang, { maxWords: this.s.groupSize });
+    this.segments = segmentWords(words, lang, { maxWords: this.s.groupSize, maxSyllables: this.s.maxSyllables });
     this.origLoose = words.map((w) => looseForm(w.text));
 
     this.phase = 'ready';
@@ -186,7 +188,11 @@ export class DictationEngine extends EventTarget {
     return { done, all };
   }
 
-  /** Avance si le groupe en cours est écrit. Renvoie true si on a avancé. */
+  /**
+   * Avance quand le groupe en cours est écrit, après une pause de `advanceDelay`
+   * (au moins SETTLE_MS si le dernier mot est tapé sans espace). Renvoie true si
+   * l'avance est faite ou programmée, false sinon.
+   */
   evaluate() {
     if (this.phase !== 'dictation' || this.paused || this.speaking) return false;
     const target = this.segments[this.seg].end;
@@ -195,19 +201,30 @@ export class DictationEngine extends EventTarget {
       this.bestPos = all;
       this.repeats = 0; // l'élève progresse : il a droit à de nouvelles répétitions
     }
-    if (done >= target) {
+    clearTimeout(this.timers.settle);
+    this.timers.settle = null;
+    if (all < target) return false;
+
+    let wait = this.s.advanceDelay * 1000;
+    if (done < target) wait = Math.max(wait, SETTLE_MS);
+    if (wait === 0) {
       this.advance();
       return true;
     }
-    clearTimeout(this.timers.settle);
-    if (all >= target) {
-      this.timers.settle = setTimeout(() => {
-        if (this.phase === 'dictation' && !this.speaking && !this.paused && this.progress().all >= target) {
-          this.advance();
-        }
-      }, SETTLE_MS);
-    }
-    return false;
+    // Pause avant le groupe suivant : pas de répétition automatique pendant l'attente.
+    clearTimeout(this.timers.idle);
+    this.timers.idle = null;
+    this.deadline = null;
+    this.waitingManual = false;
+    this.emit();
+    this.timers.settle = setTimeout(() => {
+      if (this.phase === 'dictation' && !this.speaking && !this.paused && this.progress().all >= target) {
+        this.advance();
+      } else {
+        this.armIdle();
+      }
+    }, wait);
+    return true;
   }
 
   armIdle() {

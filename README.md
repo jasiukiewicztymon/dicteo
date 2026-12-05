@@ -10,7 +10,9 @@ dicte groupe de mots par groupe de mots avec la synthèse vocale
   copier-coller, ou un des trois exemples fournis. Le texte reste caché pour ne
   pas dévoiler la dictée. Un aperçu montre le découpage en groupes.
 - **Dictée automatique** : au clic sur « Commencer la dictée », le premier groupe
-  est lu. Dès que l'élève l'a écrit, le groupe suivant est lu, sans rien toucher.
+  est lu. Une fois le groupe écrit par l'élève, le groupe suivant est lu après
+  une courte pause (1,5 s par défaut, réglable), sans rien toucher. Chaque frappe
+  relance la pause, pour qu'une correction ne coupe pas l'élève.
 - **Répétition quand l'élève s'arrête** : sans frappe pendant quelques secondes
   (réglable), le groupe est relu. Le nombre de répétitions automatiques est
   réglable ; il est remis à zéro dès que l'élève progresse. Option : ne répéter
@@ -19,7 +21,9 @@ dicte groupe de mots par groupe de mots avec la synthèse vocale
   mot à mot. Une faute, un mot oublié ou ajouté ne bloquent pas la dictée.
 - **Comme en classe** : ponctuation dictée (« virgule », « point à la ligne »,
   « ouvrez les guillemets »…), lecture intégrale avant et/ou relecture finale,
-  groupes coupés à la ponctuation et jamais après « le », « de », « que »…
+  groupes coupés à la ponctuation et jamais après « le », « de », « que »…,
+  et groupes plafonnés en syllabes (8 par défaut, réglable) pour qu'un mot long
+  ne rende pas un groupe trop lourd.
 - **Correction au stylo rouge** : copie annotée (mot corrigé au-dessus du mot
   barré, oublis, mots en trop), nombre de fautes, détail par type (orthographe,
   accent, majuscule, oubli, ajout, ponctuation).

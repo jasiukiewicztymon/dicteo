@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseText, segmentWords, speechText, readingChunks, typedWords, splitParagraphs } from '../../static/js/text.js';
 import { fr } from '../../static/js/lang/fr.js';
+import { readdirSync, readFileSync } from 'node:fs';
 
 const show = (words, segs) => segs.map((s) => words.slice(s.start, s.end).map((w) => w.text).join(' '));
 
@@ -70,4 +71,52 @@ test('mots tapés : le dernier mot est-il terminé ?', () => {
   assert.deepEqual(typedWords('Le petit chat '), { words: ['Le', 'petit', 'chat'], complete: 3 });
   assert.deepEqual(typedWords('Le petit chat,'), { words: ['Le', 'petit', 'chat'], complete: 3 });
   assert.deepEqual(typedWords(''), { words: [], complete: 0 });
+});
+
+test('syllabes : un groupe trop long est recoupé en morceaux équilibrés', () => {
+  const { words } = parseText("Sur des étagères bancales s'alignaient des bocaux.");
+  assert.equal(segmentWords(words, fr, { maxWords: 5 }).length, 1);
+  assert.deepEqual(
+    show(words, segmentWords(words, fr, { maxWords: 5, maxSyllables: 8 })),
+    ['Sur des étagères bancales', "s'alignaient des bocaux"],
+  );
+});
+
+test('syllabes : un groupe sous le plafond ne change pas', () => {
+  const { words } = parseText('Le chat dort sur le mur.');
+  assert.deepEqual(
+    segmentWords(words, fr, { maxWords: 7, maxSyllables: 8 }),
+    segmentWords(words, fr, { maxWords: 7 }),
+  );
+});
+
+test('syllabes : un mot plus long que le plafond reste seul', () => {
+  const { words } = parseText('anticonstitutionnellement');
+  assert.deepEqual(segmentWords(words, fr, { maxSyllables: 6 }), [{ start: 0, end: 1 }]);
+});
+
+test('syllabes : la fusion entre virgules respecte le plafond', () => {
+  const { words } = parseText('Les pêcheurs, inquiets, avaient ramené leurs barques.');
+  assert.ok(show(words, segmentWords(words, fr, { maxWords: 5, maxSyllables: 4 })).includes('inquiets'));
+  assert.ok(show(words, segmentWords(words, fr, { maxWords: 5, maxSyllables: 5 })).includes('Les pêcheurs inquiets'));
+});
+
+test('syllabes : découpage complet des exemples pour tout plafond', () => {
+  const dir = new URL('../../static/exemples/', import.meta.url);
+  for (const file of readdirSync(dir)) {
+    const { words } = parseText(readFileSync(new URL(file, dir), 'utf8'));
+    for (let max = 6; max <= 14; max++) {
+      const segs = segmentWords(words, fr, { maxWords: 5, maxSyllables: max });
+      const label = `${file} @${max}`;
+      assert.equal(segs[0].start, 0, label);
+      assert.equal(segs.at(-1).end, words.length, label);
+      segs.forEach((seg, i) => {
+        if (i > 0) assert.equal(seg.start, segs[i - 1].end, label);
+        if (seg.end - seg.start > 1) {
+          const total = words.slice(seg.start, seg.end).reduce((t, w) => t + fr.syllables(w.text), 0);
+          assert.ok(total <= max, `${label} : groupe de ${total} syllabes`);
+        }
+      });
+    }
+  }
 });

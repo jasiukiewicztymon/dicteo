@@ -2,6 +2,12 @@
 // (pour ne pas couper un groupe après « le », « de »…), caractères spéciaux.
 // Pour ajouter une langue, créer un module sur le même modèle.
 
+// Voyelles françaises ; celles à tréma ouvrent toujours une nouvelle syllabe.
+const VOYELLES = 'aàâäeéèêëiîïoôöuùûüyÿœæ';
+const TREMA = 'ëïüÿ';
+const SUITE_VOYELLES = new RegExp(`[${VOYELLES}]+`, 'g');
+const E_MUET_FINAL = new RegExp(`[^${VOYELLES}]es?$`);
+
 export const fr = {
   code: 'fr',
   label: 'Français',
@@ -51,6 +57,24 @@ export const fr = {
     'fr_FR-gilles-low': 'Gilles — voix masculine (légère)',
     'fr_FR-upmc-medium': 'UPMC — voix féminine',
     'fr_FR-mls-medium': 'MLS — voix multiples',
+  },
+
+  // Estimation orale du nombre de syllabes d'un mot (au moins 1).
+  syllables(word) {
+    const parties = word.toLowerCase().replace(/qu/g, 'q').split(/['’-]/);
+    let total = 0;
+    for (const partie of parties) {
+      let n = 0;
+      for (const suite of partie.match(SUITE_VOYELLES) ?? []) {
+        n += 1;
+        // Une voyelle à tréma après une autre ouvre une syllabe de plus.
+        for (let i = 1; i < suite.length; i++) if (TREMA.includes(suite[i])) n += 1;
+      }
+      // « e » muet final (« porte », « bancales ») : pas de syllabe en plus.
+      if (n > 1 && E_MUET_FINAL.test(partie)) n -= 1;
+      total += n;
+    }
+    return Math.max(1, total);
   },
 
   sampleVoiceText: 'Bonjour ! Je vais vous lire la dictée. Prenez votre plus belle plume.',
