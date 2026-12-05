@@ -136,12 +136,58 @@ function breaksAfter(words, i) {
 }
 
 /**
+ * Meilleur découpage d'un groupe de mots dont les syllabes (`syl`) dépassent
+ * le plafond. `fw[i]` dit si le mot i est un mot-outil. Chaque morceau tient
+ * dans le plafond ou n'a qu'un mot. On préfère, dans l'ordre : peu de coupes
+ * après un mot-outil, peu de morceaux, un plus petit morceau maximal, peu de
+ * morceaux d'un seul mot, puis le premier masque.
+ * @returns {number[]} tailles des morceaux, dans l'ordre
+ */
+function bestSplit(syl, fw, maxSyllables) {
+  const m = syl.length;
+  let best = null;
+  for (let mask = 0; mask < 1 << (m - 1); mask++) {
+    const sizes = [];
+    const sums = [];
+    let size = 0;
+    let sum = 0;
+    let funcCuts = 0;
+    for (let i = 0; i < m; i++) {
+      size++;
+      sum += syl[i];
+      if (i < m - 1 && mask & (1 << i)) {
+        if (fw[i]) funcCuts++;
+        sizes.push(size);
+        sums.push(sum);
+        size = 0;
+        sum = 0;
+      }
+    }
+    sizes.push(size);
+    sums.push(sum);
+    if (sums.some((t, k) => t > maxSyllables && sizes[k] > 1)) continue;
+    const score = [
+      funcCuts,
+      sizes.length,
+      Math.max(...sums),
+      sizes.filter((n) => n === 1).length,
+    ];
+    const k = best ? score.findIndex((v, i) => v !== best.score[i]) : 0;
+    const better = !best || (k >= 0 && score[k] < best.score[k]);
+    if (better) best = { score, sizes };
+  }
+  return best.sizes;
+}
+
+/**
  * Découpe en groupes de mots « dictables » : on coupe à la ponctuation, et
  * sinon vers `maxWords` mots, de préférence avant un mot-outil (« le »,
  * « de »…) et sans laisser un mot orphelin avant la ponctuation suivante.
+ * Avec `maxSyllables`, un groupe plus long en syllabes est recoupé en morceaux
+ * équilibrés (un mot seul peut dépasser le plafond).
  * @returns {{start: number, end: number}[]} indices de mots (end exclu)
  */
-export function segmentWords(words, lang, { maxWords = 5 } = {}) {
+export function segmentWords(words, lang, { maxWords = 5, maxSyllables = Infinity } = {}) {
   const isFunctionWord = (w) => lang.functionWords.has(w.text.toLowerCase());
   const segments = [];
   const hardMax = maxWords + 2;
@@ -181,20 +227,43 @@ export function segmentWords(words, lang, { maxWords = 5 } = {}) {
   }
   if (start < words.length) segments.push({ start, end: words.length });
 
+  // Syllabes de chaque mot, calculées une fois (seulement si un plafond existe).
+  const capped = Number.isFinite(maxSyllables);
+  const syl = capped ? words.map((w) => lang.syllables(w.text)) : [];
+  const sylSum = (seg) => syl.slice(seg.start, seg.end).reduce((t, n) => t + n, 0);
+
+  // Un groupe trop long en syllabes est recoupé au mieux (ses morceaux ne
+  // sont plus fusionnés ensuite : la coupe a été choisie exprès).
+  const bounded = [];
+  for (const seg of segments) {
+    const m = seg.end - seg.start;
+    if (!capped || m < 2 || m > 16 || sylSum(seg) <= maxSyllables) {
+      bounded.push(seg);
+      continue;
+    }
+    const fw = words.slice(seg.start, seg.end).map(isFunctionWord);
+    let from = seg.start;
+    for (const size of bestSplit(syl.slice(seg.start, seg.end), fw, maxSyllables)) {
+      bounded.push({ start: from, end: from + size, split: true });
+      from += size;
+    }
+  }
+
   // Un mot isolé entre deux virgules rejoint le groupe précédent :
   // « Les pêcheurs, inquiets, »
   const merged = [];
-  for (const seg of segments) {
+  for (const seg of bounded) {
     const prev = merged[merged.length - 1];
     const prevLast = prev && words[prev.end - 1];
     if (
-      prev && seg.end - seg.start === 1 && prev.end - prev.start < maxWords
+      prev && !seg.split && seg.end - seg.start === 1 && prev.end - prev.start < maxWords
       && !prevLast.paraEnd && !prevLast.post.some((c) => STRONG.has(c))
       && !words[seg.start].pre.length
+      && (!capped || sylSum(prev) + syl[seg.start] <= maxSyllables)
     ) {
       prev.end = seg.end;
     } else {
-      merged.push({ ...seg });
+      merged.push({ start: seg.start, end: seg.end });
     }
   }
   return merged;
