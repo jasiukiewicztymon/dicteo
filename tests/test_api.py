@@ -10,7 +10,7 @@ os.environ.setdefault("DICTEO_AUTO_DOWNLOAD", "0")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from server.app import DEFAULT_VOICE, app, engine, pocket, pocket_loaded  # noqa: E402
+from server.app import DEFAULT_VOICE, app, engine  # noqa: E402
 
 pytestmark = pytest.mark.skipif(
     not engine.has_voice(DEFAULT_VOICE),
@@ -28,9 +28,7 @@ def test_voices(client):
     data = client.get("/api/voices").json()
     assert data["language"] == "fr"
     assert data["default"] == DEFAULT_VOICE
-    assert any(
-        v["id"] == DEFAULT_VOICE and v["language"] == "fr_FR" and v["engine"] == "piper" for v in data["voices"]
-    )
+    assert any(v["id"] == DEFAULT_VOICE and v["language"] == "fr_FR" for v in data["voices"])
 
 
 def test_voices_other_language_is_empty(client):
@@ -84,50 +82,3 @@ def test_tom_voice(client):
     assert res.status_code == 200
     with wave.open(io.BytesIO(res.content)) as w:
         assert w.getframerate() == 44100
-
-
-# -- Pocket TTS (si le paquet et le modèle sont disponibles) -------------------
-
-
-@pytest.fixture(scope="module")
-def pocket_client(client):
-    pocket_loaded.wait(timeout=300)
-    if not pocket.ready:
-        pytest.skip(f"Pocket TTS indisponible : {pocket.error}")
-    return client
-
-
-def test_pocket_voice_is_listed(pocket_client):
-    voices = {v["id"]: v for v in pocket_client.get("/api/voices").json()["voices"]}
-    assert voices["pocket:estelle"]["engine"] == "pocket"
-    assert voices["pocket:estelle"]["language"] == "fr_FR"
-    assert pocket_client.get("/api/health").json()["pocket"] == "prêt"
-
-
-def test_pocket_tts(pocket_client):
-    def duration(speed):
-        res = pocket_client.post(
-            "/api/tts",
-            json={"text": "Le chat dort, virgule.", "voice": "pocket:estelle", "speed": speed, "mode": "dictation"},
-        )
-        assert res.status_code == 200
-        with wave.open(io.BytesIO(res.content)) as w:
-            assert w.getframerate() == 24000
-            return w.getnframes() / w.getframerate()
-
-    normal = duration(1.0)
-    assert 0.8 < normal < 5
-    assert duration(1.6) > normal * 1.35
-
-
-def test_pocket_new_take_is_a_new_pronunciation(pocket_client):
-    def wav(take):
-        body = {"text": "Il pleut, virgule.", "voice": "pocket:estelle", "mode": "dictation", "take": take}
-        res = pocket_client.post("/api/tts", json=body)
-        assert res.status_code == 200
-        return res.content
-
-    first = wav(0)
-    assert wav(0) == first  # même prise : le son gardé en mémoire
-    assert wav(1) != first  # autre prise : le modèle est interrogé à nouveau
-    assert pocket_client.post("/api/tts", json={"text": "Bonjour", "take": -1}).status_code == 422

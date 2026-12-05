@@ -10,7 +10,7 @@ const SETTLE_MS = 1100; // dernier mot tapé sans espace : on attend un peu avan
 
 export const DEFAULT_SETTINGS = {
   voice: null,
-  speed: 1.35, // durée relative de la voix (1 = débit normal, 1.35 = 35 % plus lent)
+  speed: 1.35, // length_scale Piper (1 = débit normal)
   groupSize: 5, // mots par groupe (environ)
   repeatDelay: 7, // secondes d'inactivité avant de répéter
   maxRepeats: 3, // répétitions automatiques d'un même groupe
@@ -21,21 +21,11 @@ export const DEFAULT_SETTINGS = {
 };
 
 export class DictationEngine extends EventTarget {
-  /**
-   * `readingChunkChars` : taille des morceaux de la lecture intégrale. Plus petits
-   * pour une voix lente à calculer : la lecture démarre plus vite.
-   * `freshRepeat` : « Répéter » demande une nouvelle prononciation du groupe au lieu
-   * de rejouer la même (voix qui tire chaque prononciation au hasard, comme Pocket TTS :
-   * un mot mal prononcé ne le sera plus).
-   */
-  constructor({ text, lang, speaker, settings, readingChunkChars = 320, freshRepeat = false }) {
+  constructor({ text, lang, speaker, settings }) {
     super();
     this.lang = lang;
     this.speaker = speaker;
     this.s = { ...DEFAULT_SETTINGS, ...settings };
-    this.readingChunkChars = readingChunkChars;
-    this.freshRepeat = freshRepeat;
-    this.takes = new Map(); // groupe -> numéro de la prise en cours
 
     const { words } = parseText(text);
     this.words = words;
@@ -86,13 +76,7 @@ export class DictationEngine extends EventTarget {
       voice: this.s.voice,
       speed: Math.round(speed * 100) / 100,
       pause: kind === 'reading' ? 0.45 : 0.3,
-      mode: kind === 'reading' ? 'reading' : 'dictation',
     };
-  }
-
-  readingChunks() {
-    this._chunks ??= readingChunks(this.words, { maxChars: this.readingChunkChars });
-    return this._chunks;
   }
 
   segmentText(i, from) {
@@ -101,13 +85,9 @@ export class DictationEngine extends EventTarget {
     return speechText(this.words, range, this.lang, { dictatePunctuation: this.s.punctuation });
   }
 
-  groupOptions(i) {
-    return { ...this.ttsOptions('group'), take: this.takes.get(i) ?? 0 };
-  }
-
   prefetch(i) {
     if (i >= 0 && i < this.segments.length) {
-      this.speaker.prefetch(this.segmentText(i), this.groupOptions(i));
+      this.speaker.prefetch(this.segmentText(i), this.ttsOptions('group'));
     }
   }
 
@@ -129,7 +109,7 @@ export class DictationEngine extends EventTarget {
     this.phase = phase;
     this.deadline = null;
     this.waitingManual = false;
-    const chunks = this.readingChunks();
+    const chunks = readingChunks(this.words);
     const opts = this.ttsOptions('reading');
     for (let k = 0; k < chunks.length; k++) {
       if (chunks[k + 1]) this.speaker.prefetch(chunks[k + 1], opts);
@@ -158,14 +138,10 @@ export class DictationEngine extends EventTarget {
   speakSegment(i, from) {
     this.prefetch(i + 1);
     this.prefetch(i + 2);
-    // Fin de dictée proche : on prépare le début de la relecture pendant que l'élève écrit.
-    if (this.s.relecture && i >= this.segments.length - 2) {
-      this.speaker.prefetch(this.readingChunks()[0], this.ttsOptions('reading'));
-    }
-    return this.speak(this.segmentText(i, from), this.groupOptions(i));
+    return this.speak(this.segmentText(i, from));
   }
 
-  async speak(text, opts) {
+  async speak(text) {
     const gen = ++this.gen;
     this.clearTimers();
     this.deadline = null;
@@ -174,7 +150,7 @@ export class DictationEngine extends EventTarget {
     this.setSpeaking(true);
     let result;
     try {
-      result = await this.speaker.play(text, opts);
+      result = await this.speaker.play(text, this.ttsOptions('group'));
     } catch (err) {
       if (gen === this.gen) this.fail(err);
       return;
@@ -305,7 +281,6 @@ export class DictationEngine extends EventTarget {
   repeat() {
     if (this.phase !== 'dictation') return;
     this.paused = false;
-    if (this.freshRepeat) this.takes.set(this.seg, (this.takes.get(this.seg) ?? 0) + 1);
     this.speakSegment(this.seg);
   }
 
@@ -313,7 +288,7 @@ export class DictationEngine extends EventTarget {
     if (this.phase !== 'dictation') return;
     this.paused = false;
     if (this.seg === 0) this.speakSegment(0);
-    else this.speak(this.segmentText(this.seg - 1), this.groupOptions(this.seg - 1));
+    else this.speak(this.segmentText(this.seg - 1));
   }
 
   next() {

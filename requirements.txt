@@ -1,8 +1,4 @@
-# PyTorch (utilisé par Pocket TTS) en version CPU : sinon, sous Linux, pip installe
-# la version CUDA (plusieurs Go) alors que Pocket TTS tourne sur le processeur.
---extra-index-url https://download.pytorch.org/whl/cpu
 piper-tts>=1.9,<2
-pocket-tts>=4.0,<5
 fastapi>=0.110
 uvicorn[standard]>=0.29
 # FastAPI 0.165 appelle opentelemetry._logs.get_logger() avec des arguments

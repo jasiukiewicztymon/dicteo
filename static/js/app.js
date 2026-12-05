@@ -15,12 +15,6 @@ const SAMPLES = [
   { file: 'exemples/la-tempete.txt', title: 'La tempête', level: 'Collège' },
 ];
 
-// Titres des groupes de voix dans la liste, quand le serveur propose plusieurs moteurs.
-const ENGINE_LABELS = {
-  piper: 'Piper — réponse immédiate',
-  pocket: 'Pocket TTS — plus naturelle, un peu plus lente',
-};
-
 const $ = (id) => document.getElementById(id);
 
 const store = {
@@ -291,7 +285,7 @@ function setupSettings() {
     test.disabled = true;
     try {
       await state.speaker.unlock();
-      await state.speaker.play(lang.sampleVoiceText, { voice: s.voice, speed: s.speed, pause: 0.3, mode: 'reading' });
+      await state.speaker.play(lang.sampleVoiceText, { voice: s.voice, speed: s.speed, pause: 0.3 });
     } catch (err) {
       toast(err.message);
     } finally {
@@ -308,24 +302,14 @@ async function loadVoices() {
     const data = await res.json();
     state.voices = data.voices;
     if (!state.voices.length) {
-      state.voicesError = 'Aucune voix française installée sur le serveur (voir le README).';
+      state.voicesError = 'Aucune voix Piper française installée sur le serveur (voir le README).';
     }
     select.replaceChildren();
-    // Avec plusieurs moteurs, les voix sont rangées par moteur.
-    const engines = [...new Set(state.voices.map((v) => v.engine || 'piper'))];
-    for (const name of engines) {
-      let parent = select;
-      if (engines.length > 1) {
-        parent = document.createElement('optgroup');
-        parent.label = ENGINE_LABELS[name] || name;
-        select.append(parent);
-      }
-      for (const v of state.voices.filter((x) => (x.engine || 'piper') === name)) {
-        const opt = document.createElement('option');
-        opt.value = v.id;
-        opt.textContent = lang.voiceLabels[v.id] || `${v.name} (${v.quality})`;
-        parent.append(opt);
-      }
+    for (const v of state.voices) {
+      const opt = document.createElement('option');
+      opt.value = v.id;
+      opt.textContent = lang.voiceLabels[v.id] || `${v.name} (${v.quality})`;
+      select.append(opt);
     }
     if (!state.voices.some((v) => v.id === state.settings.voice)) {
       state.settings.voice = data.default;
@@ -345,16 +329,11 @@ const RING = 2 * Math.PI * 9;
 
 function startDictation() {
   if (state.engine) state.engine.stop();
-  const voice = state.voices.find((v) => v.id === state.settings.voice);
   const engine = new DictationEngine({
     text: state.text,
     lang,
     speaker: state.speaker,
     settings: state.settings,
-    // Pocket TTS calcule plus lentement : la lecture intégrale part par petits morceaux.
-    readingChunkChars: voice?.engine === 'pocket' ? 160 : 320,
-    // Pocket TTS prononce un peu différemment à chaque fois : « Répéter » redemande le groupe.
-    freshRepeat: voice?.engine === 'pocket',
   });
   state.engine = engine;
   engine.addEventListener('change', (e) => renderStatus(e.detail));
