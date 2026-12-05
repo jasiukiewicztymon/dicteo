@@ -83,12 +83,16 @@ on compte en syllabes.
   Approximations connues : le hiatus (« souriant » compte 2 au lieu de 3) et le
   `-ent` verbal (« parlent » compte 2 au lieu de 1). L'erreur est d'une syllabe au
   plus.
-- `segmentWords(words, lang, { maxWords, maxSyllables })` coupe le groupe avant
-  le mot qui ferait dépasser `maxSyllables`, avec les mêmes préférences
-  qu'aujourd'hui (ne pas finir sur un mot-outil). Le plafond est strict, sauf
-  pour un mot seul plus long que le plafond. L'évitement des mots orphelins et la
-  fusion d'un mot isolé entre virgules ne s'appliquent que s'ils restent sous le
-  plafond.
+- `segmentWords(words, lang, { maxWords, maxSyllables })` découpe d'abord comme
+  aujourd'hui. Puis chaque groupe qui dépasse `maxSyllables` est recoupé en
+  morceaux équilibrés, chacun sous le plafond, sans finir sur un mot-outil quand
+  c'est possible. Exemple : « Sur des étagères bancales | s'alignaient des
+  bocaux » plutôt que « … s'alignaient des bocaux remplis | de clous ». Le
+  plafond est strict, sauf pour un mot seul plus long que lui. La fusion d'un mot
+  isolé entre virgules ne se fait que si le groupe obtenu reste sous le plafond.
+  Les groupes déjà sous le plafond ne changent pas. *(Choix de Claude, précisé
+  lors du plan : couper « avant le mot qui ferait dépasser » laissait des bouts
+  déséquilibrés.)*
 - Nouveau réglage `maxSyllables` : 8 par défaut, curseur de 6 à 14, libellé
   « Syllabes par groupe, au plus ». À 14, le plafond n'agit presque jamais (le
   plus long groupe mesuré en fait 11).
