@@ -184,11 +184,16 @@ class PocketEngine:
         speed: float = 1.0,
         pause: float = 0.0,
         phrases: bool = False,
+        take: int = 0,
     ) -> bytes:
-        """Renvoie un WAV pour `text`. `speed` > 1 ralentit (comme le length_scale de Piper)."""
+        """Renvoie un WAV pour `text`. `speed` > 1 ralentit (comme le length_scale de Piper).
+
+        Chaque synthèse est tirée au hasard ; le son est gardé en mémoire par prise :
+        un autre numéro de `take` donne une nouvelle prononciation.
+        """
         if not self.has_voice(voice_id):
             raise VoiceNotFound(voice_id)
-        key = (voice_id, text, round(speed, 3), round(pause, 3), phrases)
+        key = (voice_id, text, round(speed, 3), round(pause, 3), phrases, take)
         with self._cache_lock:
             cached = self._cache.get(key)
             if cached is not None:

@@ -118,3 +118,16 @@ def test_pocket_tts(pocket_client):
     normal = duration(1.0)
     assert 0.8 < normal < 5
     assert duration(1.6) > normal * 1.35
+
+
+def test_pocket_new_take_is_a_new_pronunciation(pocket_client):
+    def wav(take):
+        body = {"text": "Il pleut, virgule.", "voice": "pocket:estelle", "mode": "dictation", "take": take}
+        res = pocket_client.post("/api/tts", json=body)
+        assert res.status_code == 200
+        return res.content
+
+    first = wav(0)
+    assert wav(0) == first  # même prise : le son gardé en mémoire
+    assert wav(1) != first  # autre prise : le modèle est interrogé à nouveau
+    assert pocket_client.post("/api/tts", json={"text": "Bonjour", "take": -1}).status_code == 422

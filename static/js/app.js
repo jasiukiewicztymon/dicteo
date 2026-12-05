@@ -353,6 +353,8 @@ function startDictation() {
     settings: state.settings,
     // Pocket TTS calcule plus lentement : la lecture intégrale part par petits morceaux.
     readingChunkChars: voice?.engine === 'pocket' ? 160 : 320,
+    // Pocket TTS prononce un peu différemment à chaque fois : « Répéter » redemande le groupe.
+    freshRepeat: voice?.engine === 'pocket',
   });
   state.engine = engine;
   engine.addEventListener('change', (e) => renderStatus(e.detail));

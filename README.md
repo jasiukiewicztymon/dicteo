@@ -101,7 +101,10 @@ Qualité mesurée avec une transcription automatique (Whisper) sur les 51 groupe
 des trois textes d'exemple, au débit par défaut : environ 13 % de mots mal
 compris avec Estelle contre 11 % avec Siwis, mais 86 % des noms de signes
 (« virgule », « point »…) bien entendus contre 74 %. Pocket TTS tire au hasard
-chaque prononciation : de temps en temps, un mot sort mal prononcé.
+chaque prononciation : de temps en temps, un mot sort mal prononcé. Avec
+Estelle, « Répéter » (ou Échap) redemande donc le groupe au modèle, qui le
+prononce autrement (une à deux secondes de calcul), au lieu de rejouer le même
+son. Les répétitions automatiques rejouent la dernière prononciation demandée.
 
 Le modèle par défaut est `french`. Le modèle `french_24l` (~670 Mo) est réputé
 de meilleure qualité, mais il est deux fois plus lent et, dans nos essais, il
@@ -172,7 +175,9 @@ API :
   → fichier WAV. `speed` est la durée relative (1 = débit normal, plus grand =
   plus lent ; c'est le `length_scale` de Piper) ; `pause` est le silence entre
   les phrases, en secondes ; `mode` vaut `dictation` pour un groupe avec
-  ponctuation dictée, `reading` (défaut) pour une lecture suivie.
+  ponctuation dictée, `reading` (défaut) pour une lecture suivie ; `take`
+  (0 par défaut) est le numéro de prise : avec Pocket TTS, un autre numéro donne
+  une nouvelle prononciation au lieu du son gardé en mémoire.
 
 ## Tests
 

@@ -151,6 +151,9 @@ class TTSRequest(BaseModel):
     # « dictation » : groupe de mots avec ponctuation dictée ; « reading » : lecture suivie.
     # Pocket TTS prononce alors chaque signe dicté à part, après une vraie pause.
     mode: Literal["dictation", "reading"] = "reading"
+    # Numéro de prise. Pocket TTS tire chaque prononciation au hasard : une autre prise
+    # redemande le texte au modèle au lieu de resservir le son gardé en mémoire.
+    take: int = Field(default=0, ge=0, le=1000)
 
 
 def _pocket_status() -> str:
@@ -189,7 +192,12 @@ def tts(req: TTSRequest) -> Response:
     try:
         if pocket.has_voice(voice_id):
             wav = pocket.synthesize(
-                text, voice_id, speed=req.speed, pause=req.pause, phrases=req.mode == "dictation"
+                text,
+                voice_id,
+                speed=req.speed,
+                pause=req.pause,
+                phrases=req.mode == "dictation",
+                take=req.take,
             )
         else:
             wav = engine.synthesize(

@@ -28,7 +28,7 @@ export class Speaker {
   }
 
   key(text, opts) {
-    return JSON.stringify([text, opts.voice ?? null, opts.speed ?? 1, opts.pause ?? 0, opts.mode ?? 'reading']);
+    return JSON.stringify([text, opts.voice ?? null, opts.speed ?? 1, opts.pause ?? 0, opts.mode ?? 'reading', opts.take ?? 0]);
   }
 
   /** Télécharge et décode (avec cache) ; sert aussi au préchargement. */
@@ -44,7 +44,7 @@ export class Speaker {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        text, voice: opts.voice, speed: opts.speed, pause: opts.pause, mode: opts.mode ?? 'reading',
+        text, voice: opts.voice, speed: opts.speed, pause: opts.pause, mode: opts.mode ?? 'reading', take: opts.take ?? 0,
       }),
     })
       .then(async (res) => {
