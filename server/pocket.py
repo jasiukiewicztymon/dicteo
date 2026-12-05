@@ -1,7 +1,7 @@
 """Synthèse vocale avec Pocket TTS (Kyutai).
 
-Voix plus naturelles que Piper, mais modèle plus lourd (≈ 670 Mo pour le modèle
-français « french_24l ») et calcul plus lent. Facultatif : si le paquet
+Voix plus naturelles que Piper, mais modèle plus lourd (≈ 440 Mo pour le modèle
+français « french ») et calcul plus lent. Facultatif : si le paquet
 `pocket-tts` n'est pas installé ou si le modèle ne se charge pas, Dictéo
 continue avec les seules voix Piper.
 
@@ -45,8 +45,10 @@ _SENTENCE_END = ".!?…"
 _CLOSERS = "»\"”’)]"
 # Silences ajoutés entre les morceaux, en secondes au débit normal. Dans un groupe
 # dicté, une vraie pause précède « virgule », « point »… : sans elle, le nom du
-# signe se fond dans la phrase.
-_GAP_DICTATION = 0.45
+# signe se fond dans la phrase (une transcription automatique le prend alors pour
+# le signe lui-même). Avec 0,45 s, 79 noms de signe sur 94 étaient reconnus ;
+# avec 0,6 s, 84 sur 94.
+_GAP_DICTATION = 0.6
 _GAP_READING = 0.2
 
 
@@ -107,7 +109,7 @@ def to_wav(audio: np.ndarray, sample_rate: int) -> bytes:
 
 
 class PocketEngine:
-    def __init__(self, model: str = "french_24l", voices: Iterable[str] = ("estelle",), cache_size: int = 256):
+    def __init__(self, model: str = "french", voices: Iterable[str] = ("estelle",), cache_size: int = 256):
         self.model_name = model
         self.voice_names = [v for v in voices if v]
         self.language = LANGUAGES.get(model.split("_")[0], "")

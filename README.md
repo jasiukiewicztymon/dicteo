@@ -68,8 +68,10 @@ docker run -p 8000:8000 dicteo
 ```
 
 Les voix Siwis, Tom et Estelle sont intégrées à l'image. Pour choisir d'autres
-voix Piper : `--build-arg VOICES="fr_FR-siwis-medium fr_FR-upmc-medium"`. Pour une
-image sans Pocket TTS (plus légère) : `--build-arg POCKET_VOICES=`.
+voix Piper : `--build-arg VOICES="fr_FR-siwis-medium fr_FR-upmc-medium"`.
+L'image pèse environ 2,7 Go, dont ~1 Go pour PyTorch et ~440 Mo pour le modèle
+Pocket TTS. Pour une image sans Pocket TTS : `--build-arg POCKET_VOICES=` (le
+modèle n'est alors ni téléchargé ni chargé).
 
 ## Voix
 
