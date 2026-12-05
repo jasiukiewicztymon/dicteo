@@ -91,6 +91,16 @@
           </div>
 
           <div class="field">
+            <label for="max-syllables">Syllabes par groupe, au plus <output id="max-syllables-out"></output></label>
+            <input type="range" id="max-syllables" min="6" max="14" step="1">
+          </div>
+
+          <div class="field">
+            <label for="advance-delay">Pause avant le groupe suivant <output id="advance-delay-out"></output></label>
+            <input type="range" id="advance-delay" min="0" max="3" step="0.5">
+          </div>
+
+          <div class="field">
             <label for="repeat-delay">Répéter après un arrêt de <output id="repeat-delay-out"></output></label>
             <input type="range" id="repeat-delay" min="3" max="20" step="1">
           </div>

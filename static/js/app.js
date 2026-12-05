@@ -102,7 +102,7 @@ function renderSource() {
   $('source-loaded').hidden = !loaded;
   if (loaded) {
     const { words } = parseText(state.text);
-    const segments = segmentWords(words, lang, { maxWords: state.settings.groupSize });
+    const segments = segmentWords(words, lang, { maxWords: state.settings.groupSize, maxSyllables: state.settings.maxSyllables });
     $('doc-title').textContent = state.title;
     $('doc-stats').textContent =
       `${plural(words.length, 'mot')} · ${plural(segments.length, 'groupe')} · environ ${estimateMinutes(words, segments)} min`;
@@ -115,7 +115,7 @@ function renderPreview() {
   const body = $('preview-body');
   body.replaceChildren();
   const { words } = parseText(state.text);
-  const segments = segmentWords(words, lang, { maxWords: state.settings.groupSize });
+  const segments = segmentWords(words, lang, { maxWords: state.settings.groupSize, maxSyllables: state.settings.maxSyllables });
   let p = null;
   let para = -1;
   for (const seg of segments) {
@@ -241,26 +241,29 @@ function setupSettings() {
   });
   showSpeed();
 
-  const group = $('group-size');
-  const showGroup = () => { $('group-size-out').textContent = `≈ ${s.groupSize}`; };
-  group.value = String(s.groupSize);
-  group.addEventListener('input', () => {
-    s.groupSize = Number(group.value);
-    showGroup();
-    saveSettings();
-    renderSource();
-  });
-  showGroup();
+  // Curseur numérique : valeur initiale, texte de sortie (aussi lu par les
+  // lecteurs d'écran via aria-valuetext), enregistrement, rappel facultatif.
+  const bindRange = (id, key, format, onInput) => {
+    const input = $(id);
+    const show = () => {
+      const text = format(s[key]);
+      $(`${id}-out`).textContent = text;
+      input.setAttribute('aria-valuetext', text);
+    };
+    input.value = String(s[key]);
+    input.addEventListener('input', () => {
+      s[key] = Number(input.value);
+      show();
+      saveSettings();
+      onInput?.();
+    });
+    show();
+  };
 
-  const delay = $('repeat-delay');
-  const showDelay = () => { $('repeat-delay-out').textContent = `${s.repeatDelay} s`; };
-  delay.value = String(s.repeatDelay);
-  delay.addEventListener('input', () => {
-    s.repeatDelay = Number(delay.value);
-    showDelay();
-    saveSettings();
-  });
-  showDelay();
+  bindRange('group-size', 'groupSize', (n) => `≈ ${n}`, renderSource);
+  bindRange('max-syllables', 'maxSyllables', (n) => `${n}`, renderSource);
+  bindRange('advance-delay', 'advanceDelay', (n) => `${String(n).replace('.', ',')} s`);
+  bindRange('repeat-delay', 'repeatDelay', (n) => `${n} s`);
 
   const maxRepeats = $('max-repeats');
   maxRepeats.value = String(s.maxRepeats);
