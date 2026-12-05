@@ -97,6 +97,12 @@ son sans changer la hauteur de la voix (`server/stretch.py`). Dans les groupes
 dictés, chaque signe de ponctuation (« virgule », « point »…) est prononcé à
 part, après une vraie pause : d'un seul tenant, Pocket TTS les avale.
 
+Qualité mesurée avec une transcription automatique (Whisper) sur les 51 groupes
+des trois textes d'exemple, au débit par défaut : environ 13 % de mots mal
+compris avec Estelle contre 11 % avec Siwis, mais 86 % des noms de signes
+(« virgule », « point »…) bien entendus contre 74 %. Pocket TTS tire au hasard
+chaque prononciation : de temps en temps, un mot sort mal prononcé.
+
 Le modèle par défaut est `french`. Le modèle `french_24l` (~670 Mo) est réputé
 de meilleure qualité, mais il est deux fois plus lent et, dans nos essais, il
 prononçait souvent mal « virgule » dite seule (`DICTEO_POCKET_MODEL=french_24l`
