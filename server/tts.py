@@ -30,7 +30,6 @@ class VoiceInfo:
     quality: str  # x_low, low, medium, high
     speakers: int
     sample_rate: int
-    engine: str = "piper"  # "piper" ou "pocket"
 
     def to_dict(self) -> dict:
         return asdict(self)
