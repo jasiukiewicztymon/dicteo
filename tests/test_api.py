@@ -2,6 +2,7 @@
 
 import io
 import os
+import threading
 import wave
 
 import pytest
@@ -95,13 +96,75 @@ def _wav_info(content):
         return w.getframerate(), w.getnframes() / w.getframerate()
 
 
-def test_tts_supertonic_not_ready_is_404(client, monkeypatch):
+def test_tts_supertonic_unavailable_is_404(client, monkeypatch):
     def broken():
         raise OSError("x")
 
-    monkeypatch.setattr(server.app, "supertonic", SupertonicEngine(loader=broken))
+    failed = SupertonicEngine(loader=broken)
+    failed.load()
+    monkeypatch.setattr(server.app, "supertonic", failed)
+    monkeypatch.setattr(server.app, "SUPERTONIC", True)
+    server.app.supertonic_loaded.set()
     res = client.post("/api/tts", json={"text": "Bonjour", "voice": "supertonic:F1"})
     assert res.status_code == 404
+
+
+def test_tts_supertonic_loading_is_503(client, monkeypatch):
+    monkeypatch.setattr(server.app, "supertonic", SupertonicEngine(loader=lambda: None))
+    monkeypatch.setattr(server.app, "SUPERTONIC", True)
+    monkeypatch.setattr(server.app, "supertonic_loaded", threading.Event())
+    res = client.post("/api/tts", json={"text": "Bonjour", "voice": "supertonic:F1"})
+    assert res.status_code == 503
+    assert "en préparation" in res.json()["detail"]
+
+
+def test_tts_supertonic_value_error_is_422(client, monkeypatch, fake_tts):
+    ready = SupertonicEngine(loader=lambda: fake_tts)
+    assert ready.load()
+
+    def refuse(*args, **kwargs):
+        raise ValueError("Found 1 unsupported character(s)")
+
+    monkeypatch.setattr(ready, "synthesize", refuse)
+    monkeypatch.setattr(server.app, "supertonic", ready)
+    res = client.post("/api/tts", json={"text": "Bonjour", "voice": "supertonic:F1"})
+    assert res.status_code == 422
+    assert res.json()["detail"].startswith("Texte impossible à lire avec cette voix")
+
+
+def test_slow_supertonic_does_not_block_other_requests(client, monkeypatch, fake_tts):
+    ready = SupertonicEngine(loader=lambda: fake_tts)
+    assert ready.load()
+    started, release = threading.Event(), threading.Event()
+    original = ready.synthesize
+
+    def slow(*args, **kwargs):
+        started.set()
+        release.wait(timeout=20)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(ready, "synthesize", slow)
+    monkeypatch.setattr(server.app, "supertonic", ready)
+    results = []
+
+    def call():
+        results.append(client.post("/api/tts", json={"text": "Bonjour", "voice": "supertonic:F1"}).status_code)
+
+    # Plus de requêtes Supertonic en attente que de threads du pool commun d'anyio (40).
+    threads = [threading.Thread(target=call) for _ in range(45)]
+    try:
+        for t in threads:
+            t.start()
+        assert started.wait(timeout=10)
+        assert client.get("/api/voices").status_code == 200
+        res = client.post("/api/tts", json={"text": "Bonjour", "voice": DEFAULT_VOICE})
+        assert res.status_code == 200
+        assert results == []  # la synthèse Supertonic est toujours retenue
+    finally:
+        release.set()
+        for t in threads:
+            t.join(timeout=30)
+    assert results == [200] * 45
 
 
 def test_tts_routes_to_supertonic(client, monkeypatch, fake_tts):

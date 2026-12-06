@@ -20,14 +20,18 @@ import inspect
 import logging
 import os
 import re
+import asyncio
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from typing import Literal
 
@@ -60,6 +64,9 @@ if not logging.getLogger().handlers:
 
 engine = TTSEngine(VOICES_DIR)
 supertonic = SupertonicEngine(auto_download=AUTO_DOWNLOAD)
+# Supertonic synthétise une requête à la fois : ses requêtes en attente patientent dans ce
+# fil dédié, pas dans le pool de threads commun (sinon elles bloqueraient Piper et le site).
+supertonic_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="supertonic")
 # Signalé quand le chargement de Supertonic est terminé (réussi ou non).
 supertonic_loaded = threading.Event()
 
@@ -176,7 +183,7 @@ def voices(lang: str | None = Query(default=None)) -> dict:
 
 
 @app.post("/api/tts")
-def tts(req: TTSRequest) -> Response:
+async def tts(req: TTSRequest) -> Response:
     text = " ".join(req.text.split())
     if not text:
         raise HTTPException(status_code=422, detail="Texte vide.")
@@ -185,14 +192,29 @@ def tts(req: TTSRequest) -> Response:
         raise HTTPException(status_code=503, detail="Aucune voix n'est installée.")
     try:
         if supertonic.has_voice(voice_id):
-            wav = supertonic.synthesize(
-                text, voice_id, speed=req.speed, pause=req.pause, phrases=req.mode == "dictation"
-            )
+            try:
+                wav = await asyncio.get_running_loop().run_in_executor(
+                    supertonic_executor,
+                    partial(
+                        supertonic.synthesize,
+                        text, voice_id, speed=req.speed, pause=req.pause, phrases=req.mode == "dictation",
+                    ),
+                )
+            except ValueError as exc:  # caractère que le modèle refuse, texte sans rien de lisible
+                raise HTTPException(
+                    status_code=422, detail=f"Texte impossible à lire avec cette voix : {exc}"
+                ) from None
         elif voice_id.startswith(PREFIX):
+            if _supertonic_status() == "chargement":
+                raise HTTPException(
+                    status_code=503,
+                    detail="Voix Supertonic en préparation : réessayez dans quelques secondes.",
+                )
             raise VoiceNotFound(voice_id)
         else:
-            wav = engine.synthesize(
-                text, voice_id, length_scale=req.speed, sentence_silence=req.pause, speaker=req.speaker
+            wav = await run_in_threadpool(
+                engine.synthesize, text, voice_id,
+                length_scale=req.speed, sentence_silence=req.pause, speaker=req.speaker,
             )
     except VoiceNotFound:
         raise HTTPException(status_code=404, detail=f"Voix inconnue : {voice_id}") from None
