@@ -43,6 +43,7 @@ const state = {
   title: '',
   settings: { ...DEFAULT_SETTINGS, ...store.get('settings', {}) },
   voices: [],
+  voice: null,
   voicesLoading: false,
   voicesTimer: null,
   speaker: new Speaker(),
@@ -291,14 +292,14 @@ function setupSettings() {
   }
 
   const voice = $('voice');
-  voice.addEventListener('change', () => { s.voice = voice.value; saveSettings(); });
+  voice.addEventListener('change', () => { s.voice = voice.value; state.voice = voice.value; saveSettings(); });
 
   const test = $('voice-test');
   test.addEventListener('click', async () => {
     test.disabled = true;
     try {
       await state.speaker.unlock();
-      await state.speaker.play(lang.sampleVoiceText, { voice: s.voice, speed: s.speed, pause: 0.3, mode: 'reading' });
+      await state.speaker.play(lang.sampleVoiceText, { voice: state.voice, speed: s.speed, pause: 0.3, mode: 'reading' });
     } catch (err) {
       toast(err.message);
     } finally {
@@ -334,10 +335,9 @@ async function loadVoices() {
         parent.append(opt);
       }
     }
-    if (!state.voices.some((v) => v.id === state.settings.voice)) {
-      state.settings.voice = data.default;
-    }
-    select.value = state.settings.voice || '';
+    // state.settings.voice reste la préférence ; state.voice est la voix réellement utilisée.
+    state.voice = pickVoice(state.voices, state.settings.voice, data.default);
+    select.value = state.voice || '';
     const engineState = data.engines?.supertonic;
     state.voicesLoading = engineState === 'chargement';
     const status = $('voice-status');
@@ -366,7 +366,7 @@ function startDictation() {
     text: state.text,
     lang,
     speaker: state.speaker,
-    settings: state.settings,
+    settings: { ...state.settings, voice: state.voice },
   });
   state.engine = engine;
   engine.addEventListener('change', (e) => renderStatus(e.detail));
