@@ -42,10 +42,12 @@ LANGUAGE = "fr_FR"
 # sur 18 phrases des textes d'exemple : F1 1,112 ; M1 1,171 ; moyenne 1,141, soit 1,20.
 # La borne 0,7 du SDK s'applique à partir de length_scale 1,71 (SPEED_AT_NORMAL / 0.7).
 SPEED_AT_NORMAL = 1.2
-# Nombre d'étapes de débruitage : médiane par groupe dicté de 4 à 6 mots (speed 1,35,
-# cache vide, 20 groupes) : 8 étapes 2,15 s ; 7 : 1,89 s ; 6 : 1,73 s ; 5 : 1,48 s ;
-# 4 : 1,32 s. Aucune valeur ne passe sous 1 s ; on garde le minimum de 4 étapes.
-TOTAL_STEPS = 4
+# Nombre d'étapes de débruitage (défaut du SDK). Médiane par groupe dicté de 4 à 6 mots
+# (speed 1,35, cache vide, 20 groupes, machine chargée, charge 7 à 10 sur 10 cœurs) :
+# 8 étapes 2,15 s ; 7 : 1,89 s ; 6 : 1,73 s ; 5 : 1,48 s ; 4 : 1,32 s. On garde 8 : le
+# client précharge deux groupes d'avance et la qualité prime ; seuls le premier groupe
+# et « Répéter à partir du dernier mot » attendent ce calcul.
+TOTAL_STEPS = 8
 # Silences ajoutés entre les morceaux, en secondes au débit normal.
 GAP_DICTATION = 0.6
 GAP_READING = 0.2
