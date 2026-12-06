@@ -4,6 +4,7 @@ import { fr } from './lang/fr.js';
 import { parseText, segmentWords, estimateMinutes, tokensForCorrection, displayText } from './text.js';
 import { correct, summarize } from './align.js';
 import { Speaker } from './audio.js';
+import { pickVoice } from './voices.js';
 import { DictationEngine, DEFAULT_SETTINGS } from './dictation.js';
 import { renderCorrected, renderErrors, renderScore } from './correction.js';
 
