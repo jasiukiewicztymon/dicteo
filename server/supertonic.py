@@ -36,11 +36,16 @@ PREFIX = "supertonic:"
 MODEL = "supertonic-3"
 LANGUAGE = "fr_FR"
 
-# Vitesse Supertonic correspondant au débit normal (length_scale 1.0). Valeur
-# provisoire, à calibrer sur le vrai modèle.
-SPEED_AT_NORMAL = 1.05
-# Nombre d'étapes de débruitage : compromis qualité / temps de calcul.
-TOTAL_STEPS = 8
+# Calibrage mesuré le 2026-12-06 sur le Mac de développement (CPU), modèle supertonic-3.
+# Vitesse Supertonic correspondant au débit normal (length_scale 1.0) : 1,05 x la
+# médiane de durée(Supertonic à 1,05) / durée(Piper Siwis), silences retirés,
+# sur 18 phrases des textes d'exemple : F1 1,112 ; M1 1,171 ; moyenne 1,141, soit 1,20.
+# La borne 0,7 du SDK s'applique à partir de length_scale 1,71 (SPEED_AT_NORMAL / 0.7).
+SPEED_AT_NORMAL = 1.2
+# Nombre d'étapes de débruitage : médiane par groupe dicté de 4 à 6 mots (speed 1,35,
+# cache vide, 20 groupes) : 8 étapes 2,15 s ; 7 : 1,89 s ; 6 : 1,73 s ; 5 : 1,48 s ;
+# 4 : 1,32 s. Aucune valeur ne passe sous 1 s ; on garde le minimum de 4 étapes.
+TOTAL_STEPS = 4
 # Silences ajoutés entre les morceaux, en secondes au débit normal.
 GAP_DICTATION = 0.6
 GAP_READING = 0.2
