@@ -92,8 +92,8 @@ ajouter une :
 Dix voix [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) (F1 à F5,
 M1 à M5) sont proposées en plus, dans leur propre groupe de la liste. Le modèle
 (~400 Mo) est téléchargé au premier lancement dans `~/.cache/supertonic3`
-(`SUPERTONIC_CACHE_DIR`) et chargé en arrière-plan : la liste affiche « Voix
-Supertonic en préparation… » tant qu'il n'est pas prêt. Siwis reste la voix par
+(`SUPERTONIC_CACHE_DIR`) et chargé en arrière-plan : une ligne d'état sous la liste annonce que les voix
+Supertonic se préparent, tant que le modèle n'est pas prêt. Siwis reste la voix par
 défaut.
 
 - La vitesse est calibrée sur Siwis : le curseur « Vitesse de lecture » donne un
@@ -119,7 +119,7 @@ Variables d'environnement :
 | `DICTEO_DEFAULT_VOICE` | `fr_FR-siwis-medium` | voix par défaut |
 | `DICTEO_VOICES` | `fr_FR-siwis-medium,fr_FR-tom-medium` | voix installées au démarrage |
 | `DICTEO_LANGUAGE` | `fr` | langue des voix proposées |
-| `DICTEO_AUTO_DOWNLOAD` | `1` | télécharger les voix manquantes au démarrage |
+| `DICTEO_AUTO_DOWNLOAD` | `1` | télécharger les voix manquantes au démarrage, et le modèle Supertonic au premier lancement (à `0`, le modèle doit déjà être en cache) |
 | `DICTEO_SUPERTONIC` | `1` | activer les voix Supertonic 3 (`0` pour les désactiver) |
 | `SUPERTONIC_CACHE_DIR` | `~/.cache/supertonic3` | dossier du modèle Supertonic 3 |
 
@@ -136,10 +136,11 @@ static/            le site (HTML/CSS/JS sans étape de build)
   js/align.js      position de l'élève dans le texte, correction
   js/dictation.js  moteur de dictée (lecture, avance, répétitions)
   js/audio.js      lecture audio (Web Audio, préchargement, cache)
+  js/voices.js     choix de la voix utilisée (préférence, défaut du serveur)
   js/correction.js affichage de la correction
   js/app.js        interface
   exemples/        textes d'exemple
-tests/             tests Python (API) et JavaScript (texte, alignement)
+tests/             tests Python (API, Supertonic) et JavaScript (texte, alignement, dictée, voix)
 ```
 
 API :
