@@ -101,6 +101,9 @@ défaut.
   débit normal (en bas du curseur), les voix Supertonic ne ralentissent plus.
 - Le calcul est plus lourd que celui de Piper : la première dictée avec une voix
   Supertonic peut attendre un peu au premier groupe.
+- Les voix Supertonic calculent une synthèse à la fois : cela convient à un ou
+  deux élèves en même temps. Pour une classe entière, Piper est plus adapté, ou
+  désactivez Supertonic avec `DICTEO_SUPERTONIC=0`.
 - En dictée, une courte pause est ajoutée avant la ponctuation dictée
   (« virgule », « point »…), proportionnelle à la vitesse choisie.
 - Licence : le code de Supertonic est sous licence MIT, le modèle sous licence

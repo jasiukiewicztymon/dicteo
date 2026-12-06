@@ -157,7 +157,7 @@ class SupertonicEngine:
             tts = self._loader()
             styles = {name: tts.get_voice_style(name) for name in sorted(tts.voice_style_names, key=_style_order)}
         except ImportError as exc:
-            if exc.name == "supertonic":
+            if isinstance(exc, ModuleNotFoundError) and exc.name == "supertonic":
                 self.error = "le paquet supertonic n'est pas installé"
                 _LOGGER.info("Supertonic non installé : seules les voix Piper sont proposées.")
             else:  # dépendance interne manquante (onnxruntime…)

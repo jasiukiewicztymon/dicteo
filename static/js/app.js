@@ -371,7 +371,13 @@ function setVoiceStatus(text) {
 
 // Onglet de nouveau visible : la relecture suspendue reprend.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && state.voicesLoading && !$('view-setup').hidden) loadVoices();
+  if (document.visibilityState !== 'visible') {
+    // Onglet masqué : plus aucune requête en arrière-plan.
+    clearTimeout(state.voicesTimer);
+    state.voicesTimer = null;
+  } else if (state.voicesLoading && !$('view-setup').hidden) {
+    loadVoices();
+  }
 });
 
 // ---------------------------------------------------------------------------

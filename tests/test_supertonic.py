@@ -142,6 +142,17 @@ def test_nothing_readable_raises_value_error(fake_tts):
         eng.synthesize("\u00ad\u00ad", "supertonic:F1")
 
 
+def test_engine_import_error_inside_the_package():
+    # paquet présent mais sans TTS : ImportError simple (pas ModuleNotFoundError) nommant supertonic
+    def broken():
+        raise ImportError("cannot import name 'TTS' from 'supertonic'", name="supertonic")
+
+    eng = SupertonicEngine(loader=broken)
+    assert not eng.load()
+    assert eng.error.startswith("import impossible : ")
+    assert "n'est pas installé" not in eng.error
+
+
 def test_engine_load_failure():
     def broken():
         raise OSError("réseau")

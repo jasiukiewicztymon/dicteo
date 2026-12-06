@@ -104,7 +104,9 @@ def test_tts_supertonic_unavailable_is_404(client, monkeypatch):
     failed.load()
     monkeypatch.setattr(server.app, "supertonic", failed)
     monkeypatch.setattr(server.app, "SUPERTONIC", True)
-    server.app.supertonic_loaded.set()
+    loaded = threading.Event()
+    loaded.set()
+    monkeypatch.setattr(server.app, "supertonic_loaded", loaded)
     res = client.post("/api/tts", json={"text": "Bonjour", "voice": "supertonic:F1"})
     assert res.status_code == 404
 
