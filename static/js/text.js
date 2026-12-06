@@ -17,6 +17,7 @@ const SENTENCE_END = new Set(['.', '!', '?', '…']);
 export function normalizeRaw(raw) {
   return String(raw ?? '')
     .replace(/^﻿/, '')
+    .replace(/\u00ad/g, '') // trait d'union conditionnel : invisible, et refusé par la synthèse
     .replace(/\r\n?/g, '\n')
     .replace(/[    \t]/g, ' ')
     .replace(/\.{3,}/g, '…')
@@ -309,7 +310,7 @@ export function speechText(words, { start, end }, lang, { dictatePunctuation = t
 }
 
 /** Texte naturel (sans ponctuation dictée) découpé en morceaux de taille raisonnable. */
-export function readingChunks(words, { maxChars = 320 } = {}) {
+export function readingChunks(words, { maxChars = 320, firstMaxChars = maxChars } = {}) {
   const chunks = [];
   let sentence = [];
   let chunk = '';
@@ -323,7 +324,8 @@ export function readingChunks(words, { maxChars = 320 } = {}) {
     if (w.sentenceEnd || i === words.length - 1) {
       const s = sentence.join(' ');
       sentence = [];
-      if (chunk && chunk.length + s.length + 1 > maxChars) flush();
+      const limit = chunks.length === 0 ? firstMaxChars : maxChars; // premier morceau court : la lecture démarre vite
+      if (chunk && chunk.length + s.length + 1 > limit) flush();
       chunk = chunk ? `${chunk} ${s}` : s;
       if (w.paraEnd) flush();
     }

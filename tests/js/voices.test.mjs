@@ -9,10 +9,9 @@ test('pickVoice : la préférence présente est utilisée', () => {
   assert.equal(pickVoice(all, 'supertonic:F1', 'fr_FR-siwis-medium'), 'supertonic:F1');
 });
 
-test('pickVoice : préférence absente, on prend la voix par défaut sans toucher à la préférence', () => {
-  const pref = 'supertonic:F1';
-  assert.equal(pickVoice(piper, pref, 'fr_FR-siwis-medium'), 'fr_FR-siwis-medium');
-  assert.equal(pref, 'supertonic:F1');
+test('pickVoice : préférence absente, on prend la voix par défaut', () => {
+  assert.equal(pickVoice(piper, 'supertonic:F1', 'fr_FR-siwis-medium'), 'fr_FR-siwis-medium');
+  assert.equal(pickVoice(piper, null, 'fr_FR-tom-medium'), 'fr_FR-tom-medium');
 });
 
 test('pickVoice : la préférence réapparue redevient la voix utilisée', () => {

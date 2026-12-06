@@ -120,3 +120,20 @@ test('syllabes : découpage complet des exemples pour tout plafond', () => {
     }
   }
 });
+
+test('le trait d\'union conditionnel (invisible) est retiré', () => {
+  const { words } = parseText('Il est par\u00adti.');
+  assert.deepEqual(words.map((w) => w.text), ['Il', 'est', 'parti']);
+});
+
+test('readingChunks : le premier morceau respecte firstMaxChars, les suivants maxChars', () => {
+  const sentence = 'Le petit chat dort sur le tapis du salon.';
+  const { words } = parseText(Array(10).fill(sentence).join(' '));
+  const chunks = readingChunks(words, { maxChars: 120, firstMaxChars: 50 });
+  assert.equal(chunks[0], sentence);
+  assert.ok(chunks.slice(1).every((c) => c.length <= 120));
+  assert.ok(chunks[1].length > 50);
+  assert.equal(chunks.join(' '), Array(10).fill(sentence).join(' '));
+  // sans l'option, comportement inchangé
+  assert.equal(readingChunks(words, { maxChars: 120 })[0].length > 50, true);
+});

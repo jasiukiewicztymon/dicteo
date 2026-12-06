@@ -11,16 +11,19 @@ const flush = () => new Promise((r) => setImmediate(r));
 function makeSpeaker() {
   const sp = {
     played: [],
+    calls: [], // ordre des appels : 'play:<texte>' / 'prefetch:<texte>'
     hold: false,
     pending: null,
     async unlock() {},
     prefetched: [],
     prefetch(text, opts) {
       sp.prefetched.push({ text, opts });
+      sp.calls.push(`prefetch:${text}`);
     },
     stop() {},
     play(text) {
       sp.played.push(text);
+      sp.calls.push(`play:${text}`);
       if (sp.hold) {
         return new Promise((resolve) => {
           sp.pending = resolve;
@@ -171,4 +174,48 @@ test('préchargement : rien de la lecture intégrale quand la relecture est dés
   const first = readingChunks(engine.words)[0];
   engine.speakSegment(engine.segments.length - 2);
   assert.equal(speaker.prefetched.some((p) => p.text === first && p.opts.mode === 'reading'), false);
+});
+
+test('la lecture du groupe part avant les préchargements', async (t) => {
+  const { engine, speaker } = await setup(t, {}, { hold: true });
+  const firstPlay = speaker.calls.findIndex((c) => c.startsWith('play:'));
+  const firstPrefetch = speaker.calls.findIndex((c) => c.startsWith('prefetch:'));
+  assert.equal(firstPlay, 0);
+  assert.ok(firstPrefetch > firstPlay);
+  speaker.calls.length = 0;
+  engine.speakSegment(1);
+  assert.ok(speaker.calls[0].startsWith('play:'), speaker.calls.join(' | '));
+  assert.ok(speaker.calls.slice(1).every((c) => c.startsWith('prefetch:')));
+  speaker.release();
+});
+
+test('la lecture intégrale : le morceau k part avant le préchargement du morceau k+1', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const speaker = makeSpeaker();
+  const text = 'Une phrase assez longue pour remplir un morceau. '.repeat(12);
+  const engine = new DictationEngine({ text, lang: fr, speaker, settings: { prelecture: true, relecture: false } });
+  const chunks = engine.readingChunks();
+  assert.ok(chunks.length >= 3);
+  await engine.start();
+  await flush();
+  const at = (call) => speaker.calls.indexOf(call);
+  for (let k = 0; k + 1 < chunks.length; k++) {
+    assert.ok(at(`play:${chunks[k]}`) >= 0 && at(`play:${chunks[k]}`) < at(`prefetch:${chunks[k + 1]}`), `morceau ${k}`);
+  }
+  // le groupe 0 est préchargé après le début de la lecture intégrale
+  const group0 = engine.segmentText(0);
+  assert.ok(at(`play:${chunks[0]}`) < at(`prefetch:${group0}`));
+});
+
+test('ponctuation dictée désactivée : les groupes partent en mode lecture', async (t) => {
+  const { engine, speaker } = await setup(t, { punctuation: false }, { hold: true });
+  assert.ok(speaker.prefetched.length > 0);
+  assert.ok(speaker.prefetched.every((p) => p.opts.mode === 'reading'));
+  assert.equal(engine.ttsOptions('group').mode, 'reading');
+});
+
+test('ponctuation dictée activée : les groupes partent en mode dictée', async (t) => {
+  const { engine } = await setup(t, { punctuation: true }, { hold: true });
+  assert.equal(engine.ttsOptions('group').mode, 'dictation');
+  assert.equal(engine.ttsOptions('reading').mode, 'reading');
 });
