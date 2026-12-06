@@ -26,6 +26,20 @@ def ready_engine(fake):
     return eng, fake
 
 
+class PickyProcessor:
+    """Imite le processeur de texte du SDK : refuse U+00AD et les chevrons."""
+
+    BAD = "\u00ad\u2039\u203a"
+
+    def validate_text(self, text):
+        bad = sorted({c for c in text if c in self.BAD})
+        return not bad, bad
+
+
+class PickyModel:
+    text_processor = PickyProcessor()
+
+
 def duration(data: bytes) -> float:
     with wave.open(io.BytesIO(data)) as w:
         return w.getnframes() / w.getframerate()
@@ -93,6 +107,41 @@ def test_engine_without_package(monkeypatch):
     assert not eng.has_voice("supertonic:F1")
 
 
+def test_engine_import_error_from_a_dependency():
+    def broken():
+        raise ImportError("No module named 'onnxruntime'", name="onnxruntime")
+
+    eng = SupertonicEngine(loader=broken)
+    assert not eng.load()
+    assert "n'est pas installé" not in eng.error
+    assert eng.error.startswith("import impossible : ")
+    assert "onnxruntime" in eng.error
+
+
+def test_unsupported_characters_are_removed(fake_tts):
+    fake_tts.model = PickyModel()
+    eng, fake = ready_engine(fake_tts)
+    data = eng.synthesize("Il est par\u00adti, \u2039 bonjour \u203a.", "supertonic:F1", phrases=True)
+    assert data
+    sent = [c[0] for c in fake.calls]
+    assert sent == ["Il est parti,", "bonjour ."]
+    assert not any(ch in "".join(sent) for ch in PickyProcessor.BAD)
+
+
+def test_piece_emptied_by_cleaning_is_skipped(fake_tts):
+    fake_tts.model = PickyModel()
+    eng, fake = ready_engine(fake_tts)
+    eng.synthesize("Bonjour. \u2039a\u203a. \u00ad\u00ad.", "supertonic:F1")
+    assert [c[0] for c in fake.calls] == ["Bonjour.", "a."]
+
+
+def test_nothing_readable_raises_value_error(fake_tts):
+    fake_tts.model = PickyModel()
+    eng, _ = ready_engine(fake_tts)
+    with pytest.raises(ValueError):
+        eng.synthesize("\u00ad\u00ad", "supertonic:F1")
+
+
 def test_engine_load_failure():
     def broken():
         raise OSError("réseau")
@@ -134,7 +183,23 @@ def test_dictation_mode_says_punctuation_apart(fake_tts):
     fake.calls.clear()
     reading = eng.synthesize(text, "supertonic:F1", phrases=False)
     assert len(fake.calls) == 1
-    assert duration(dictated) >= duration(reading) + GAP_DICTATION
+    # pause entre les deux morceaux de 0,5 s : durée de la lecture d'un bloc + 0,5 s + pause de dictée
+    assert duration(dictated) == pytest.approx(duration(reading) + 0.5 + GAP_DICTATION, abs=0.15)
+
+
+def test_dictation_pause_scales_with_speed(fake_tts):
+    eng, _ = ready_engine(fake_tts)
+    text = "Le chat dort, virgule."
+    for speed in (1.0, 2.0):
+        dictated = eng.synthesize(text, "supertonic:F1", speed=speed, phrases=True)
+        reading = eng.synthesize(text, "supertonic:F1", speed=speed, phrases=False)
+        assert duration(dictated) - duration(reading) == pytest.approx(0.5 + GAP_DICTATION * speed, abs=0.15)
+    # la pause double avec le length_scale
+    slow = duration(eng.synthesize(text, "supertonic:F1", speed=2.0, phrases=True))
+    slow_read = duration(eng.synthesize(text, "supertonic:F1", speed=2.0, phrases=False))
+    normal = duration(eng.synthesize(text, "supertonic:F1", speed=1.0, phrases=True))
+    normal_read = duration(eng.synthesize(text, "supertonic:F1", speed=1.0, phrases=False))
+    assert (slow - slow_read) - (normal - normal_read) == pytest.approx(GAP_DICTATION, abs=0.15)
 
 
 def test_cache_returns_same_audio(fake_tts):

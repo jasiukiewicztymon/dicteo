@@ -156,9 +156,13 @@ class SupertonicEngine:
         try:
             tts = self._loader()
             styles = {name: tts.get_voice_style(name) for name in sorted(tts.voice_style_names, key=_style_order)}
-        except ImportError:
-            self.error = "le paquet supertonic n'est pas installé"
-            _LOGGER.info("Supertonic non installé : seules les voix Piper sont proposées.")
+        except ImportError as exc:
+            if exc.name == "supertonic":
+                self.error = "le paquet supertonic n'est pas installé"
+                _LOGGER.info("Supertonic non installé : seules les voix Piper sont proposées.")
+            else:  # dépendance interne manquante (onnxruntime…)
+                self.error = f"import impossible : {exc}"
+                _LOGGER.exception("Impossible d'importer Supertonic")
             return False
         except Exception as exc:  # réseau indisponible, modèle corrompu…
             self.error = str(exc)
@@ -195,6 +199,22 @@ class SupertonicEngine:
     def has_voice(self, voice_id: str) -> bool:
         return voice_id.startswith(PREFIX) and voice_id[len(PREFIX) :] in self._styles
 
+    def _clean(self, piece: str) -> str:
+        """Retire les caractères que le modèle refuse (trait d'union conditionnel, ‹ ›, ′…).
+
+        Sans processeur de texte exposé par le modèle, le morceau est rendu tel quel.
+        """
+        processor = getattr(getattr(self._tts, "model", None), "text_processor", None)
+        validate = getattr(processor, "validate_text", None)
+        if validate is None:
+            return piece
+        valid, unsupported = validate(piece)
+        if valid:
+            return piece
+        for char in unsupported:
+            piece = piece.replace(char, "")
+        return " ".join(piece.split())
+
     # -- Synthèse ---------------------------------------------------------------
 
     def synthesize(
@@ -219,6 +239,15 @@ class SupertonicEngine:
             sr = int(self._tts.sample_rate)
             model_speed = to_supertonic_speed(speed)
             pieces = split_text(text, phrases) or [(text, True)]
+            cleaned = []
+            for piece, end in pieces:
+                clean = self._clean(piece)
+                # Un morceau vidé (ou réduit à de la ponctuation) par le nettoyage est sauté.
+                if clean and (clean == piece or any(c.isalnum() for c in clean)):
+                    cleaned.append((clean, end))
+            pieces = cleaned
+            if not pieces:
+                raise ValueError("aucun caractère lisible avec cette voix")
             parts = [np.zeros(int(sr * 0.05), np.float32)]
             for i, (piece, sentence_end) in enumerate(pieces):
                 wav, _ = self._tts.synthesize(
