@@ -2,7 +2,8 @@
 
 Des dictées lues à voix haute, à votre rythme. Vous donnez un texte, Dictéo le
 dicte groupe de mots par groupe de mots avec la synthèse vocale
-[Piper](https://github.com/OHF-Voice/piper1-gpl), puis corrige la copie.
+[Piper](https://github.com/OHF-Voice/piper1-gpl) ou
+[Supertonic](https://huggingface.co/Supertone/supertonic-3), puis corrige la copie.
 
 ## Ce que fait le site
 
@@ -68,6 +69,9 @@ docker run -p 8000:8000 dicteo
 Les voix Siwis et Tom sont intégrées à l'image. Pour en choisir d'autres :
 `--build-arg VOICES="fr_FR-siwis-medium fr_FR-upmc-medium"`.
 
+Le modèle Supertonic 3 (~400 Mo) est aussi intégré à l'image. Pour s'en passer :
+`--build-arg SUPERTONIC=0`.
+
 ## Voix
 
 Deux voix sont proposées d'office dans les réglages : **Siwis** (féminine, par
@@ -83,6 +87,25 @@ ajouter une :
 
 (ou ajoutez-la à `DICTEO_VOICES` pour qu'elle soit téléchargée au démarrage).
 
+### Voix Supertonic 3
+
+Dix voix [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) (F1 à F5,
+M1 à M5) sont proposées en plus, dans leur propre groupe de la liste. Le modèle
+(~400 Mo) est téléchargé au premier lancement dans `~/.cache/supertonic3`
+(`SUPERTONIC_CACHE_DIR`) et chargé en arrière-plan : la liste affiche « Voix
+Supertonic en préparation… » tant qu'il n'est pas prêt. Siwis reste la voix par
+défaut.
+
+- La vitesse est calibrée sur Siwis : le curseur « Vitesse de lecture » donne un
+  débit comparable d'une voix à l'autre. Au-delà d'environ 70 % plus lent que le
+  débit normal (en bas du curseur), les voix Supertonic ne ralentissent plus.
+- Le calcul est plus lourd que celui de Piper : la première dictée avec une voix
+  Supertonic peut attendre un peu au premier groupe.
+- En dictée, une courte pause est ajoutée avant la ponctuation dictée
+  (« virgule », « point »…), proportionnelle à la vitesse choisie.
+- Licence : le code de Supertonic est sous licence MIT, le modèle sous licence
+  OpenRAIL-M. Voir la [page du modèle](https://huggingface.co/Supertone/supertonic-3).
+
 Voix françaises disponibles : `fr_FR-siwis-medium` (féminine, par défaut),
 `fr_FR-tom-medium` (masculine), `fr_FR-upmc-medium`, `fr_FR-gilles-low`,
 `fr_FR-siwis-low`, `fr_FR-mls-medium`. Écoutez-les sur la
@@ -97,6 +120,8 @@ Variables d'environnement :
 | `DICTEO_VOICES` | `fr_FR-siwis-medium,fr_FR-tom-medium` | voix installées au démarrage |
 | `DICTEO_LANGUAGE` | `fr` | langue des voix proposées |
 | `DICTEO_AUTO_DOWNLOAD` | `1` | télécharger les voix manquantes au démarrage |
+| `DICTEO_SUPERTONIC` | `1` | activer les voix Supertonic 3 (`0` pour les désactiver) |
+| `SUPERTONIC_CACHE_DIR` | `~/.cache/supertonic3` | dossier du modèle Supertonic 3 |
 
 ## Organisation du code
 
@@ -104,6 +129,7 @@ Variables d'environnement :
 server/            serveur FastAPI
   app.py           API + fichiers statiques
   tts.py           Piper : chargement des voix, synthèse WAV, cache
+  supertonic.py    Supertonic 3 : voix, découpe, cache
 static/            le site (HTML/CSS/JS sans étape de build)
   js/lang/fr.js    tout ce qui est propre au français
   js/text.js       analyse du texte, groupes de mots, texte prononcé
@@ -118,10 +144,13 @@ tests/             tests Python (API) et JavaScript (texte, alignement)
 
 API :
 
-- `GET /api/voices?lang=fr` → voix installées et voix par défaut
-- `POST /api/tts` avec `{"text": "…", "voice": "fr_FR-siwis-medium", "speed": 1.35, "pause": 0.3}`
+- `GET /api/voices?lang=fr` → voix installées, voix par défaut et état des
+  moteurs (`engines`, dont `engines.supertonic`)
+- `POST /api/tts` avec `{"text": "…", "voice": "fr_FR-siwis-medium", "speed": 1.35, "pause": 0.3, "mode": "dictation"}`
   → fichier WAV. `speed` est le `length_scale` de Piper (1 = débit normal,
-  plus grand = plus lent) ; `pause` est le silence entre les phrases, en secondes.
+  plus grand = plus lent) ; `pause` est le silence entre les phrases, en secondes ;
+  `mode` vaut `dictation` ou `reading` (défaut) : en dictée, les voix Supertonic
+  marquent une pause avant la ponctuation dictée.
 
 ## Tests
 
