@@ -1,6 +1,6 @@
 """Dictéo — serveur web.
 
-- `GET  /api/voices` : voix Piper installées (filtrées par langue)
+- `GET  /api/voices` : voix installées (Piper, et Supertonic si disponible) (filtrées par langue)
 - `POST /api/tts`    : synthèse d'un texte court, renvoie un WAV
 - `/`                : le site (fichiers statiques de `static/`)
 
@@ -11,6 +11,7 @@ Variables d'environnement :
                          (défaut : fr_FR-siwis-medium,fr_FR-tom-medium)
 - DICTEO_LANGUAGE        langue proposée (défaut : fr)
 - DICTEO_AUTO_DOWNLOAD   télécharge les voix absentes au démarrage (défaut : 1)
+- DICTEO_SUPERTONIC      voix Supertonic 3 activées si le paquet est installé (défaut : 1)
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ import inspect
 import logging
 import os
 import re
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -27,7 +29,10 @@ from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .tts import TTSEngine, VoiceNotFound
+from typing import Literal
+
+from .supertonic import PREFIX, SupertonicEngine
+from .tts import TTSEngine, VoiceInfo, VoiceNotFound
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC_DIR = ROOT / "static"
@@ -39,7 +44,14 @@ VOICES = list(dict.fromkeys(
     + re.split(r"[,\s]+", os.environ.get("DICTEO_VOICES", "fr_FR-siwis-medium,fr_FR-tom-medium").strip())
 ))
 LANGUAGE = os.environ.get("DICTEO_LANGUAGE", "fr")
-AUTO_DOWNLOAD = os.environ.get("DICTEO_AUTO_DOWNLOAD", "1").lower() not in ("0", "false", "no")
+
+
+def _flag(name: str, default: str) -> bool:
+    return os.environ.get(name, default).lower() not in ("0", "false", "no", "")
+
+
+AUTO_DOWNLOAD = _flag("DICTEO_AUTO_DOWNLOAD", "1")
+SUPERTONIC = _flag("DICTEO_SUPERTONIC", "1")
 MAX_TEXT_LENGTH = 2000
 
 _LOGGER = logging.getLogger("dicteo")
@@ -47,6 +59,9 @@ if not logging.getLogger().handlers:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(message)s")
 
 engine = TTSEngine(VOICES_DIR)
+supertonic = SupertonicEngine(auto_download=AUTO_DOWNLOAD)
+# Signalé quand le chargement de Supertonic est terminé (réussi ou non).
+supertonic_loaded = threading.Event()
 
 
 def _ensure_voices() -> None:
@@ -71,11 +86,22 @@ def _ensure_voices() -> None:
             _LOGGER.exception("Impossible de télécharger la voix %s", voice_id)
 
 
+def _all_voices(language: str | None) -> list[VoiceInfo]:
+    return engine.list_voices(language) + supertonic.list_voices(language)
+
+
 def _default_voice_id() -> str | None:
-    voices = engine.list_voices(LANGUAGE)
+    voices = _all_voices(LANGUAGE)
     if any(v.id == DEFAULT_VOICE for v in voices):
         return DEFAULT_VOICE
     return voices[0].id if voices else None
+
+
+def _load_supertonic() -> None:
+    try:
+        supertonic.load()
+    finally:
+        supertonic_loaded.set()
 
 
 @asynccontextmanager
@@ -86,6 +112,12 @@ async def lifespan(_app: FastAPI):
         if voice.id in VOICES:
             engine.get_voice(voice.id)
             _LOGGER.info("Voix prête : %s", voice.id)
+    if SUPERTONIC:
+        # Le modèle Supertonic est gros (téléchargé au premier lancement) : on le charge
+        # en arrière-plan pour que le site réponde tout de suite avec les voix Piper.
+        threading.Thread(target=_load_supertonic, name="supertonic", daemon=True).start()
+    else:
+        supertonic_loaded.set()
     if not _default_voice_id():
         _LOGGER.warning("Aucune voix « %s » disponible dans %s", LANGUAGE, VOICES_DIR)
     yield
@@ -110,11 +142,26 @@ class TTSRequest(BaseModel):
     # silence ajouté entre les phrases (secondes)
     pause: float = Field(default=0.0, ge=0.0, le=3.0)
     speaker: int | None = Field(default=None, ge=0)
+    # dictée : le texte est coupé à chaque virgule (Supertonic) ; lecture : aux phrases seulement
+    mode: Literal["dictation", "reading"] = "reading"
+
+
+def _supertonic_status() -> str:
+    if not SUPERTONIC:
+        return "désactivé"
+    if supertonic.ready:
+        return "prêt"
+    if not supertonic_loaded.is_set():
+        return "chargement"
+    return "indisponible"
 
 
 @app.get("/api/health")
 def health() -> dict:
-    return {"status": "ok", "voices": len(engine.list_voices(LANGUAGE))}
+    status = _supertonic_status()
+    if status == "indisponible":
+        status = f"indisponible ({supertonic.error})"
+    return {"status": "ok", "voices": len(_all_voices(LANGUAGE)), "supertonic": status}
 
 
 @app.get("/api/voices")
@@ -123,7 +170,8 @@ def voices(lang: str | None = Query(default=None)) -> dict:
     return {
         "language": language,
         "default": _default_voice_id(),
-        "voices": [v.to_dict() for v in engine.list_voices(language)],
+        "voices": [v.to_dict() for v in _all_voices(language)],
+        "engines": {"supertonic": _supertonic_status()},
     }
 
 
@@ -134,11 +182,18 @@ def tts(req: TTSRequest) -> Response:
         raise HTTPException(status_code=422, detail="Texte vide.")
     voice_id = req.voice or _default_voice_id()
     if not voice_id:
-        raise HTTPException(status_code=503, detail="Aucune voix Piper n'est installée.")
+        raise HTTPException(status_code=503, detail="Aucune voix n'est installée.")
     try:
-        wav = engine.synthesize(
-            text, voice_id, length_scale=req.speed, sentence_silence=req.pause, speaker=req.speaker
-        )
+        if supertonic.has_voice(voice_id):
+            wav = supertonic.synthesize(
+                text, voice_id, speed=req.speed, pause=req.pause, phrases=req.mode == "dictation"
+            )
+        elif voice_id.startswith(PREFIX):
+            raise VoiceNotFound(voice_id)
+        else:
+            wav = engine.synthesize(
+                text, voice_id, length_scale=req.speed, sentence_silence=req.pause, speaker=req.speaker
+            )
     except VoiceNotFound:
         raise HTTPException(status_code=404, detail=f"Voix inconnue : {voice_id}") from None
     return Response(content=wav, media_type="audio/wav", headers={"Cache-Control": "no-store"})
