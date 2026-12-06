@@ -10,7 +10,7 @@ const SETTLE_MS = 1100; // dernier mot tapé sans espace : on attend un peu avan
 
 export const DEFAULT_SETTINGS = {
   voice: null,
-  speed: 1.35, // length_scale Piper (1 = débit normal)
+  speed: 1.35, // durée relative de la voix (1 = débit normal, 1.35 = 35 % plus lent)
   groupSize: 5, // mots par groupe (environ)
   repeatDelay: 7, // secondes d'inactivité avant de répéter
   advanceDelay: 1.5, // secondes de pause, groupe écrit, avant de lire le suivant
@@ -78,6 +78,7 @@ export class DictationEngine extends EventTarget {
       voice: this.s.voice,
       speed: Math.round(speed * 100) / 100,
       pause: kind === 'reading' ? 0.45 : 0.3,
+      mode: kind === 'reading' ? 'reading' : 'dictation',
     };
   }
 
@@ -85,6 +86,12 @@ export class DictationEngine extends EventTarget {
     const seg = this.segments[i];
     const range = from != null ? { start: from, end: seg.end } : seg;
     return speechText(this.words, range, this.lang, { dictatePunctuation: this.s.punctuation });
+  }
+
+  /** Morceaux de la lecture intégrale, calculés une seule fois. */
+  readingChunks() {
+    this._chunks ??= readingChunks(this.words);
+    return this._chunks;
   }
 
   prefetch(i) {
@@ -111,7 +118,7 @@ export class DictationEngine extends EventTarget {
     this.phase = phase;
     this.deadline = null;
     this.waitingManual = false;
-    const chunks = readingChunks(this.words);
+    const chunks = this.readingChunks();
     const opts = this.ttsOptions('reading');
     for (let k = 0; k < chunks.length; k++) {
       if (chunks[k + 1]) this.speaker.prefetch(chunks[k + 1], opts);
@@ -140,6 +147,11 @@ export class DictationEngine extends EventTarget {
   speakSegment(i, from) {
     this.prefetch(i + 1);
     this.prefetch(i + 2);
+    // Près de la fin : on prépare le début de la relecture (Supertonic met plusieurs secondes par morceau).
+    if (this.s.relecture && i >= this.segments.length - 2) {
+      const first = this.readingChunks()[0];
+      if (first) this.speaker.prefetch(first, this.ttsOptions('reading'));
+    }
     return this.speak(this.segmentText(i, from));
   }
 

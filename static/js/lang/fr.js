@@ -57,6 +57,10 @@ export const fr = {
     'fr_FR-gilles-low': 'Gilles — voix masculine (légère)',
     'fr_FR-upmc-medium': 'UPMC — voix féminine',
     'fr_FR-mls-medium': 'MLS — voix multiples',
+    ...Object.fromEntries(
+      [['F', 'féminine'], ['M', 'masculine']].flatMap(([k, g]) =>
+        [1, 2, 3, 4, 5].map((n) => [`supertonic:${k}${n}`, `Supertonic ${k}${n} — voix ${g}`])),
+    ),
   },
 
   // Estimation orale du nombre de syllabes d'un mot (au moins 1).

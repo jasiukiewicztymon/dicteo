@@ -31,11 +31,20 @@ const store = {
   },
 };
 
+const ENGINE_LABELS = { piper: 'Piper', supertonic: 'Supertonic' };
+
+const VOICE_STATUS = {
+  chargement: 'Voix Supertonic en préparation. Au premier lancement, le modèle (environ 400 Mo) se télécharge.',
+  indisponible: 'Voix Supertonic indisponibles : détails dans le journal du serveur.',
+};
+
 const state = {
   text: '',
   title: '',
   settings: { ...DEFAULT_SETTINGS, ...store.get('settings', {}) },
   voices: [],
+  voicesLoading: false,
+  voicesTimer: null,
   speaker: new Speaker(),
   engine: null,
   snap: null,
@@ -56,6 +65,7 @@ function toast(message, ms = 5000) {
 function showView(name) {
   for (const v of ['setup', 'dictation', 'correction']) $(`view-${v}`).hidden = v !== name;
   window.scrollTo({ top: 0 });
+  if (name === 'setup' && state.voicesLoading) loadVoices();
 }
 
 function plural(n, word) {
@@ -288,7 +298,7 @@ function setupSettings() {
     test.disabled = true;
     try {
       await state.speaker.unlock();
-      await state.speaker.play(lang.sampleVoiceText, { voice: s.voice, speed: s.speed, pause: 0.3 });
+      await state.speaker.play(lang.sampleVoiceText, { voice: s.voice, speed: s.speed, pause: 0.3, mode: 'reading' });
     } catch (err) {
       toast(err.message);
     } finally {
@@ -305,23 +315,43 @@ async function loadVoices() {
     const data = await res.json();
     state.voices = data.voices;
     if (!state.voices.length) {
-      state.voicesError = 'Aucune voix Piper française installée sur le serveur (voir le README).';
+      state.voicesError = 'Aucune voix française installée sur le serveur (voir le README).';
     }
     select.replaceChildren();
-    for (const v of state.voices) {
-      const opt = document.createElement('option');
-      opt.value = v.id;
-      opt.textContent = lang.voiceLabels[v.id] || `${v.name} (${v.quality})`;
-      select.append(opt);
+    // Avec plusieurs moteurs, les voix sont rangées par moteur.
+    const engines = [...new Set(state.voices.map((v) => v.engine || 'piper'))];
+    for (const name of engines) {
+      let parent = select;
+      if (engines.length > 1) {
+        parent = document.createElement('optgroup');
+        parent.label = ENGINE_LABELS[name] || name;
+        select.append(parent);
+      }
+      for (const v of state.voices.filter((x) => (x.engine || 'piper') === name)) {
+        const opt = document.createElement('option');
+        opt.value = v.id;
+        opt.textContent = lang.voiceLabels[v.id] || `${v.name} (${v.quality})`;
+        parent.append(opt);
+      }
     }
     if (!state.voices.some((v) => v.id === state.settings.voice)) {
       state.settings.voice = data.default;
     }
     select.value = state.settings.voice || '';
+    const engineState = data.engines?.supertonic;
+    state.voicesLoading = engineState === 'chargement';
+    const status = $('voice-status');
+    status.textContent = VOICE_STATUS[engineState] || '';
+    status.hidden = !VOICE_STATUS[engineState];
   } catch {
     state.voicesError = 'Le serveur de synthèse vocale ne répond pas. Lancez-le avec « python -m server ».';
   }
   updateStartButton();
+  // Tant que le moteur charge et que les réglages sont affichés, on relit la liste.
+  clearTimeout(state.voicesTimer);
+  if (state.voicesLoading && !$('view-setup').hidden) {
+    state.voicesTimer = setTimeout(loadVoices, 3000);
+  }
 }
 
 // ---------------------------------------------------------------------------

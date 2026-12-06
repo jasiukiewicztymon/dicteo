@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DictationEngine } from '../../static/js/dictation.js';
 import { fr } from '../../static/js/lang/fr.js';
+import { readingChunks } from '../../static/js/text.js';
 
 const TEXT = 'Le chat dort. Le chien aboie. Fin.';
 const flush = () => new Promise((r) => setImmediate(r));
@@ -13,7 +14,10 @@ function makeSpeaker() {
     hold: false,
     pending: null,
     async unlock() {},
-    prefetch() {},
+    prefetched: [],
+    prefetch(text, opts) {
+      sp.prefetched.push({ text, opts });
+    },
     stop() {},
     play(text) {
       sp.played.push(text);
@@ -145,4 +149,26 @@ test('pause : comptée à partir de la fin de la lecture', async (t) => {
   tick(1);
   await flush();
   assert.equal(speaker.played.length, 2);
+});
+
+test('ttsOptions : mode dictée pour les groupes, lecture pour la lecture intégrale', async (t) => {
+  const { engine } = await setup(t);
+  assert.equal(engine.ttsOptions('group').mode, 'dictation');
+  assert.equal(engine.ttsOptions('reading').mode, 'reading');
+});
+
+test('préchargement : la lecture intégrale est préparée avant la fin de la dictée', async (t) => {
+  const { engine, speaker } = await setup(t, { relecture: true });
+  const first = readingChunks(engine.words)[0];
+  const isFirstChunk = (p) => p.text === first && p.opts.mode === 'reading';
+  assert.equal(speaker.prefetched.some(isFirstChunk), false);
+  engine.speakSegment(engine.segments.length - 2);
+  assert.equal(speaker.prefetched.some(isFirstChunk), true);
+});
+
+test('préchargement : rien de la lecture intégrale quand la relecture est désactivée', async (t) => {
+  const { engine, speaker } = await setup(t, { relecture: false });
+  const first = readingChunks(engine.words)[0];
+  engine.speakSegment(engine.segments.length - 2);
+  assert.equal(speaker.prefetched.some((p) => p.text === first && p.opts.mode === 'reading'), false);
 });
