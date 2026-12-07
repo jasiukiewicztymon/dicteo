@@ -6,11 +6,12 @@
 import { parseText, segmentWords, speechText, readingChunks, typedWords } from './text.js';
 import { locate, looseForm } from './align.js';
 
+const FIRST_CHUNK_CHARS = 120; // premier morceau de la lecture intégrale : court, pour démarrer vite
 const SETTLE_MS = 1100; // dernier mot tapé sans espace : on attend un peu avant d'avancer
 
 export const DEFAULT_SETTINGS = {
   voice: null,
-  speed: 1.35, // length_scale Piper (1 = débit normal)
+  speed: 1.35, // durée relative de la voix (1 = débit normal, 1.35 = 35 % plus lent)
   groupSize: 5, // mots par groupe (environ)
   repeatDelay: 7, // secondes d'inactivité avant de répéter
   advanceDelay: 1.5, // secondes de pause, groupe écrit, avant de lire le suivant
@@ -78,6 +79,8 @@ export class DictationEngine extends EventTarget {
       voice: this.s.voice,
       speed: Math.round(speed * 100) / 100,
       pause: kind === 'reading' ? 0.45 : 0.3,
+      // sans ponctuation dictée, un groupe se lit comme un texte : pas de coupe à chaque virgule
+      mode: kind === 'reading' || !this.s.punctuation ? 'reading' : 'dictation',
     };
   }
 
@@ -85,6 +88,12 @@ export class DictationEngine extends EventTarget {
     const seg = this.segments[i];
     const range = from != null ? { start: from, end: seg.end } : seg;
     return speechText(this.words, range, this.lang, { dictatePunctuation: this.s.punctuation });
+  }
+
+  /** Morceaux de la lecture intégrale, calculés une seule fois. */
+  readingChunks() {
+    this._chunks ??= readingChunks(this.words, { firstMaxChars: FIRST_CHUNK_CHARS });
+    return this._chunks;
   }
 
   prefetch(i) {
@@ -97,9 +106,10 @@ export class DictationEngine extends EventTarget {
 
   async start() {
     await this.speaker.unlock();
-    this.prefetch(0);
     if (this.s.prelecture) {
+      // La lecture part d'abord : le serveur traite les requêtes dans l'ordre d'arrivée.
       this.read('prelecture', () => this.beginDictation());
+      this.prefetch(0);
     } else {
       this.beginDictation();
     }
@@ -111,14 +121,15 @@ export class DictationEngine extends EventTarget {
     this.phase = phase;
     this.deadline = null;
     this.waitingManual = false;
-    const chunks = readingChunks(this.words);
+    const chunks = this.readingChunks();
     const opts = this.ttsOptions('reading');
     for (let k = 0; k < chunks.length; k++) {
-      if (chunks[k + 1]) this.speaker.prefetch(chunks[k + 1], opts);
       this.setSpeaking(true);
       let result;
       try {
-        result = await this.speaker.play(chunks[k], opts);
+        const playing = this.speaker.play(chunks[k], opts);
+        if (chunks[k + 1]) this.speaker.prefetch(chunks[k + 1], opts); // après la lecture : ordre d'arrivée au serveur
+        result = await playing;
       } catch (err) {
         if (gen === this.gen) this.fail(err);
         return;
@@ -138,9 +149,16 @@ export class DictationEngine extends EventTarget {
 
   /** Lit le groupe `i` (ou seulement à partir du mot `from`). */
   speakSegment(i, from) {
+    // La lecture part avant les préchargements : le serveur traite les requêtes dans l'ordre d'arrivée.
+    const spoken = this.speak(this.segmentText(i, from));
     this.prefetch(i + 1);
     this.prefetch(i + 2);
-    return this.speak(this.segmentText(i, from));
+    // Près de la fin : on prépare le début de la relecture (Supertonic met plusieurs secondes par morceau).
+    if (this.s.relecture && i >= this.segments.length - 2) {
+      const first = this.readingChunks()[0];
+      if (first) this.speaker.prefetch(first, this.ttsOptions('reading'));
+    }
+    return spoken;
   }
 
   async speak(text) {

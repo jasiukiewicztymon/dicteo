@@ -4,6 +4,7 @@ import { fr } from './lang/fr.js';
 import { parseText, segmentWords, estimateMinutes, tokensForCorrection, displayText } from './text.js';
 import { correct, summarize } from './align.js';
 import { Speaker } from './audio.js';
+import { pickVoice } from './voices.js';
 import { DictationEngine, DEFAULT_SETTINGS } from './dictation.js';
 import { renderCorrected, renderErrors, renderScore } from './correction.js';
 
@@ -31,11 +32,22 @@ const store = {
   },
 };
 
+const ENGINE_LABELS = { piper: 'Piper', supertonic: 'Supertonic' };
+
+const VOICE_STATUS = {
+  chargement: 'Voix Supertonic en préparation. Au premier lancement, le modèle (environ 400 Mo) se télécharge.',
+  indisponible: 'Voix Supertonic indisponibles : détails dans le journal du serveur.',
+};
+
 const state = {
   text: '',
   title: '',
   settings: { ...DEFAULT_SETTINGS, ...store.get('settings', {}) },
   voices: [],
+  voice: null,
+  voicesLoading: false,
+  voiceIds: null,
+  voicesTimer: null,
   speaker: new Speaker(),
   engine: null,
   snap: null,
@@ -56,6 +68,7 @@ function toast(message, ms = 5000) {
 function showView(name) {
   for (const v of ['setup', 'dictation', 'correction']) $(`view-${v}`).hidden = v !== name;
   window.scrollTo({ top: 0 });
+  if (name === 'setup' && state.voicesLoading) loadVoices();
 }
 
 function plural(n, word) {
@@ -141,7 +154,7 @@ function updateStartButton() {
   $('start').disabled = !ready;
   const hint = $('start-hint');
   if (!state.voices.length) {
-    hint.textContent = state.voicesError || 'Chargement des voix…';
+    hint.textContent = state.voicesLoading ? 'Chargement des voix…' : state.voicesError || 'Chargement des voix…';
   } else if (!state.text) {
     hint.textContent = "Choisissez d'abord un texte.";
   } else {
@@ -281,14 +294,14 @@ function setupSettings() {
   }
 
   const voice = $('voice');
-  voice.addEventListener('change', () => { s.voice = voice.value; saveSettings(); });
+  voice.addEventListener('change', () => { s.voice = voice.value; state.voice = voice.value; saveSettings(); });
 
   const test = $('voice-test');
   test.addEventListener('click', async () => {
     test.disabled = true;
     try {
       await state.speaker.unlock();
-      await state.speaker.play(lang.sampleVoiceText, { voice: s.voice, speed: s.speed, pause: 0.3 });
+      await state.speaker.play(lang.sampleVoiceText, { voice: state.voice, speed: s.speed, pause: 0.3, mode: 'reading' });
     } catch (err) {
       toast(err.message);
     } finally {
@@ -305,24 +318,67 @@ async function loadVoices() {
     const data = await res.json();
     state.voices = data.voices;
     if (!state.voices.length) {
-      state.voicesError = 'Aucune voix Piper française installée sur le serveur (voir le README).';
+      state.voicesError = 'Aucune voix française installée sur le serveur (voir le README).';
     }
-    select.replaceChildren();
-    for (const v of state.voices) {
-      const opt = document.createElement('option');
-      opt.value = v.id;
-      opt.textContent = lang.voiceLabels[v.id] || `${v.name} (${v.quality})`;
-      select.append(opt);
+    // La liste n'est reconstruite que si les identifiants changent : un lecteur d'écran
+    // ne doit pas relire la liste, ni perdre sa place, à chaque relecture.
+    const ids = state.voices.map((v) => v.id).join('|');
+    if (ids !== state.voiceIds) {
+      state.voiceIds = ids;
+      select.replaceChildren();
+      // Avec plusieurs moteurs, les voix sont rangées par moteur.
+      const engines = [...new Set(state.voices.map((v) => v.engine || 'piper'))];
+      for (const name of engines) {
+        let parent = select;
+        if (engines.length > 1) {
+          parent = document.createElement('optgroup');
+          parent.label = ENGINE_LABELS[name] || name;
+          select.append(parent);
+        }
+        for (const v of state.voices.filter((x) => (x.engine || 'piper') === name)) {
+          const opt = document.createElement('option');
+          opt.value = v.id;
+          opt.textContent = lang.voiceLabels[v.id] || `${v.name} (${v.quality})`;
+          parent.append(opt);
+        }
+      }
     }
-    if (!state.voices.some((v) => v.id === state.settings.voice)) {
-      state.settings.voice = data.default;
-    }
-    select.value = state.settings.voice || '';
+    // state.settings.voice reste la préférence ; state.voice est la voix réellement utilisée.
+    state.voice = pickVoice(state.voices, state.settings.voice, data.default);
+    if (select.value !== (state.voice || '')) select.value = state.voice || '';
+    const engineState = data.engines?.supertonic;
+    state.voicesLoading = engineState === 'chargement';
+    setVoiceStatus(VOICE_STATUS[engineState] || '');
   } catch {
     state.voicesError = 'Le serveur de synthèse vocale ne répond pas. Lancez-le avec « python -m server ».';
+    // Pendant le chargement, voicesLoading reste vrai : la relecture reprend après un redémarrage.
+    if (state.voicesLoading) setVoiceStatus('Le serveur ne répond pas : nouvel essai dans quelques secondes.');
   }
   updateStartButton();
+  // Tant que le moteur charge, que les réglages sont affichés et que l'onglet est visible, on relit la liste.
+  clearTimeout(state.voicesTimer);
+  if (state.voicesLoading && !$('view-setup').hidden && document.visibilityState === 'visible') {
+    state.voicesTimer = setTimeout(loadVoices, 3000);
+  }
 }
+
+/** N'écrit la ligne d'état des voix que si elle change (pas de relecture inutile par un lecteur d'écran). */
+function setVoiceStatus(text) {
+  const status = $('voice-status');
+  if (status.textContent !== text) status.textContent = text;
+  status.hidden = !text;
+}
+
+// Onglet de nouveau visible : la relecture suspendue reprend.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') {
+    // Onglet masqué : plus aucune requête en arrière-plan.
+    clearTimeout(state.voicesTimer);
+    state.voicesTimer = null;
+  } else if (state.voicesLoading && !$('view-setup').hidden) {
+    loadVoices();
+  }
+});
 
 // ---------------------------------------------------------------------------
 // 3. Dictée
@@ -336,7 +392,7 @@ function startDictation() {
     text: state.text,
     lang,
     speaker: state.speaker,
-    settings: state.settings,
+    settings: { ...state.settings, voice: state.voice },
   });
   state.engine = engine;
   engine.addEventListener('change', (e) => renderStatus(e.detail));

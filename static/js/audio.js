@@ -1,4 +1,4 @@
-// Lecture audio des phrases synthétisées par Piper (via /api/tts).
+// Lecture audio des phrases synthétisées par le serveur (via /api/tts).
 // Web Audio API : un seul AudioContext, débloqué au clic sur « Commencer »,
 // ce qui permet ensuite d'enchaîner les lectures sans nouveau geste.
 
@@ -28,7 +28,7 @@ export class Speaker {
   }
 
   key(text, opts) {
-    return JSON.stringify([text, opts.voice ?? null, opts.speed ?? 1, opts.pause ?? 0]);
+    return JSON.stringify([text, opts.voice ?? null, opts.speed ?? 1, opts.pause ?? 0, opts.mode ?? 'reading']);
   }
 
   /** Télécharge et décode (avec cache) ; sert aussi au préchargement. */
@@ -43,7 +43,7 @@ export class Speaker {
     p = fetch(this.endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, voice: opts.voice, speed: opts.speed, pause: opts.pause }),
+      body: JSON.stringify({ text, voice: opts.voice, speed: opts.speed, pause: opts.pause, mode: opts.mode ?? 'reading' }),
     })
       .then(async (res) => {
         if (!res.ok) {
